@@ -1,0 +1,19 @@
+#!/bin/bash
+# Called from Calamares finished page. Reboot into the installed system.
+# Do NOT eject install media here — first-boot auto-setup may still need the
+# ISO offline bundle (Ollama models / NVIDIA .run) if Calamares plant missed.
+# User is told when it is safe to remove media (login / setup-completed).
+set +e
+exec >/tmp/marvinos-reboot-after-install.log 2>&1
+echo "marvinos-reboot-after-install: start $(date -Is) (media left inserted on purpose)"
+sync
+
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl -i reboot || systemctl reboot --force || reboot -f
+else
+  reboot -f
+fi
+
+sleep 2
+reboot -f
+exit 0

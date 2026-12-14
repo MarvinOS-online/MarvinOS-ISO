@@ -1,0 +1,34 @@
+---
+description: Always clean-rebuild squashfs/ISO after installer changes and SCP to Proxmox
+alwaysApply: true
+---
+
+# ISO build and deploy
+
+After any change that affects the live ISO / Calamares installer / chroot includes / branding / Plymouth / hooks:
+
+1. **Always clean-rebuild the squashfs** — `./build.sh clean && ./build.sh iso`.
+   Do not leave this for the user. Do not claim a branding or installer fix is
+   done from host-side file edits, squashfs mounts, or prior ISO assets alone.
+2. Live boot splash (Plymouth) is baked into **`/live/initrd.img`**, not only the
+   squashfs. After Plymouth/theme art changes, the rebuild must refresh initrd
+   (hooks call real `update-initramfs.orig*`); verify with
+   `scripts/verify-iso-branding.sh` (initrd logo.md5 must match squashfs) **and**
+   a VM boot to the blue splash before asking the user to check / playing Roboto.
+3. On success, ensure the ISO is on Proxmox at
+   `root@10.9.0.54:/var/lib/vz/template/iso/` (`build.sh iso` scps there by
+   default via `MARVINOS_ISO_SCP_TARGET`).
+
+## One ISO only on Proxmox (hard rule)
+
+Whenever a new MarvinOS ISO is pushed to Proxmox (via `build.sh iso` or a manual `scp`):
+
+1. Leave **only** the ISO under test on the host.
+2. Delete every other `MarvinOS*.iso` under `/var/lib/vz/template/iso/`.
+3. Keep stable aliases as **symlinks** to the current stamped ISO:
+   - `MarvinOS-0.1-trixie-amd64.iso` → current stamped file
+   - `MarvinOS-latest.iso` → current stamped file
+
+`build.sh iso` does this prune automatically after upload. If you scp by hand, prune the same way before stopping — do not leave old test ISOs behind.
+
+If `build.sh` already uploaded, do not ask the user to scp manually—verify remote if unsure.

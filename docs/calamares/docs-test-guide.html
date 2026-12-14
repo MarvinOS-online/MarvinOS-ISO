@@ -1,0 +1,710 @@
+<!doctype html>
+<!--
+  Minimal Mistakes Jekyll Theme 4.21.0 by Michael Rose
+  Copyright 2013-2020 Michael Rose - mademistakes.com | @mmistakes
+  Free for personal and commercial use under the MIT license
+  https://github.com/mmistakes/minimal-mistakes/blob/master/LICENSE
+-->
+<html lang="en" class="no-js">
+  <head>
+    <meta charset="utf-8">
+
+<!-- begin _includes/seo.html --><title>Tester’s Guide - Calamares</title>
+<meta name="description" content="The idea of Calamares arose from a desire of several independent Linux distributions to come together and work on a shared system installer. Instead of everyone working on their own implementation and forking forks of forks, why not work together on something that can be used by many?">
+
+
+
+<meta property="og:type" content="article">
+<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content="Calamares">
+<meta property="og:title" content="Tester’s Guide">
+<meta property="og:url" content="http://localhost:4000/docs/test-guide/">
+
+
+  <meta property="og:description" content="The idea of Calamares arose from a desire of several independent Linux distributions to come together and work on a shared system installer. Instead of everyone working on their own implementation and forking forks of forks, why not work together on something that can be used by many?">
+
+
+
+  <meta property="og:image" content="http://localhost:4000/images/banner.webp">
+
+
+
+
+
+  <meta property="article:published_time" content="2026-03-14T17:39:23+01:00">
+
+
+
+  <meta property="article:modified_time" content="2025-04-17T00:00:00+02:00">
+
+
+
+  
+
+  
+
+
+<link rel="canonical" href="http://localhost:4000/docs/test-guide/">
+
+
+
+
+<script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    
+      "@type": "Person",
+      "name": "Calamares",
+      "url": "http://localhost:4000/"
+    
+  }
+</script>
+
+
+
+
+
+
+<!-- end _includes/seo.html -->
+
+
+<link href="/feed.xml" type="application/atom+xml" rel="alternate" title="Calamares Feed">
+
+<!-- https://t.co/dKP3o1e -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<script>
+  document.documentElement.className = document.documentElement.className.replace(/\bno-js\b/g, '') + ' js ';
+</script>
+
+<!-- For all browsers -->
+<link rel="stylesheet" href="/assets/css/main.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@5/css/all.min.css">
+
+<!--[if IE]>
+  <style>
+    /* old IE unsupported flexbox fixes */
+    .greedy-nav .site-title {
+      padding-right: 3em;
+    }
+    .greedy-nav button {
+      position: absolute;
+      top: 0;
+      right: 0;
+      height: 100%;
+    }
+  </style>
+<![endif]-->
+
+
+
+    <!-- start custom head snippets -->
+
+<!-- insert favicons. use https://realfavicongenerator.net/ -->
+
+<!-- end custom head snippets -->
+
+  </head>
+
+  <body class="layout--single">
+    <nav class="skip-links">
+  <h2 class="screen-reader-text">Skip links</h2>
+  <ul>
+    <li><a href="#site-nav" class="screen-reader-shortcut">Skip to primary navigation</a></li>
+    <li><a href="#main" class="screen-reader-shortcut">Skip to content</a></li>
+    <li><a href="#footer" class="screen-reader-shortcut">Skip to footer</a></li>
+  </ul>
+</nav>
+
+    <!--[if lt IE 9]>
+<div class="notice--danger align-center" style="margin: 0;">You are using an <strong>outdated</strong> browser. Please <a href="https://browsehappy.com/">upgrade your browser</a> to improve your experience.</div>
+<![endif]-->
+
+    
+
+<div class="masthead">
+  <div class="masthead__inner-wrap">
+    <div class="masthead__menu">
+      <nav id="site-nav" class="greedy-nav">
+        
+          <a class="site-logo" href="/"><img src="https://raw.githubusercontent.com/calamares/calamares/calamares/src/branding/default/squid.png" alt=""></a>
+        
+        <a class="site-title" href="/">
+          Calamares
+          <span class="site-subtitle">The universal installer framework</span>
+        </a>
+        <ul class="visible-links"><li class="masthead__menu-item">
+              <a href="/news/"><i class='fas fa-newspaper'></i> News</a>
+            </li><li class="masthead__menu-item">
+              <a href="/about/"><i class='fas fa-sitemap'></i> About</a>
+            </li><li class="masthead__menu-item">
+              <a href="https://codeberg.org/Calamares/calamares"><i class='fas fa-code'></i> Code</a>
+            </li><li class="masthead__menu-item">
+              <a href="/issues/"><i class='fas fa-bug'></i> Issues</a>
+            </li><li class="masthead__menu-item">
+              <a href="/docs/documentation/"><i class='fas fa-graduation-cap'></i> Docs</a>
+            </li><li class="masthead__menu-item">
+              <a href="/guide/users-guide/"><i class='fas fa-book'></i> Guide</a>
+            </li></ul>
+        
+        <button class="greedy-nav__toggle hidden" type="button">
+          <span class="visually-hidden">Toggle menu</span>
+          <div class="navicon"></div>
+        </button>
+        <ul class="hidden-links hidden"></ul>
+      </nav>
+    </div>
+  </div>
+</div>
+
+
+    <div class="initial-content">
+      
+  
+
+
+
+
+
+
+
+<div class="page__hero--overlay"
+  style="background-color: #000; background-image: linear-gradient(rgba(0, 0, 0, 0.8), rgba(0, 0, 0, 0.8)), url('/images/banner.webp');"
+>
+  
+    <div class="wrapper">
+      <h1 id="page-title" class="page__title" itemprop="headline">
+        
+          Tester’s Guide
+
+        
+      </h1>
+      
+        <p class="page__lead">
+</p>
+      
+      
+
+
+      
+      
+    </div>
+  
+  
+</div>
+
+
+
+
+
+<div id="main" role="main">
+  
+  <div class="sidebar sticky">
+  
+  
+    
+      
+      
+      
+      
+    
+    
+      
+
+<nav class="nav__list">
+  
+  <input id="ac-toc" name="accordion-toc" type="checkbox" />
+  <label for="ac-toc">Toggle menu</label>
+  <ul class="nav__items">
+    
+      <li>
+        
+          <span class="nav__sub-title">Getting Started</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/documentation/">Documentation</a></li>
+          
+        </ul>
+        
+      </li>
+    
+      <li>
+        
+          <span class="nav__sub-title">Deploy</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/deploy-guide">Guide</a></li>
+          
+            <li><a href="/docs/deploy-issues">Known Issues</a></li>
+          
+            <li><a href="/docs/deploy-configuration">Configuration</a></li>
+          
+            <li><a href="/docs/deploy-oem">OEM Mode</a></li>
+          
+            <li><a href="/docs/deploy-appimage">Appimage</a></li>
+          
+            <li><a href="/docs/deploy-luks">LUKS</a></li>
+          
+        </ul>
+        
+      </li>
+    
+      <li>
+        
+          <span class="nav__sub-title">Develop</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/develop-guide">Guide</a></li>
+          
+            <li><a href="/docs/develop-code">Code</a></li>
+          
+            <li><a href="/docs/develop-github">Codeberg</a></li>
+          
+            <li><a href="/docs/develop-design">Design</a></li>
+          
+            <li><a href="/docs/develop-globalstorage">Global Storage</a></li>
+          
+            <li><a href="/docs/deveop-modules">Modules</a></li>
+          
+        </ul>
+        
+      </li>
+    
+      <li>
+        
+          <span class="nav__sub-title">Test and Translate</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/test-guide">Tester's Guide</a></li>
+          
+            <li><a href="/docs/translate-guide">Translator's Guide</a></li>
+          
+        </ul>
+        
+      </li>
+    
+  </ul>
+</nav>
+
+    
+  
+  </div>
+
+
+
+  <article class="page" itemscope itemtype="https://schema.org/CreativeWork">
+    <meta itemprop="headline" content="Tester’s Guide">
+    <meta itemprop="description" content="">
+    <meta itemprop="datePublished" content="2026-03-14T17:39:23+01:00">
+    <meta itemprop="dateModified" content="2025-04-17T00:00:00+02:00">
+
+    <div class="page__inner-wrap">
+      
+
+      <section class="page__content" itemprop="text">
+        
+          <aside class="sidebar__right ">
+            <nav class="toc">
+              <header><h4 class="nav__title"><i class="fas fa-file-alt"></i> On this page</h4></header>
+              <ul class="toc__menu">
+  <li><a href="#test-system-setup">Test System Setup</a>
+    <ul>
+      <li><a href="#virtualbox-setup">VirtualBox Setup</a>
+        <ul>
+          <li><a href="#virtualbox-usb-pass-through">VirtualBox USB Pass-through</a></li>
+          <li><a href="#kde-neon-virtualbox-testing">KDE Neon VirtualBox Testing</a></li>
+        </ul>
+      </li>
+    </ul>
+  </li>
+  <li><a href="#acceptance-test">Acceptance Test</a></li>
+  <li><a href="#single-module-tests">Single-module tests</a></li>
+  <li><a href="#standalone-module-tests">Standalone module tests</a></li>
+  <li><a href="#testing-the-slide-show">Testing the slide show</a>
+    <ul>
+      <li><a href="#slide-show-sources">Slide show sources</a></li>
+      <li><a href="#standalone-slide-show-tests">Standalone slide show tests</a></li>
+      <li><a href="#reduced-configuration">Reduced configuration</a></li>
+    </ul>
+  </li>
+</ul>
+
+            </nav>
+          </aside>
+        
+        <blockquote>
+  <p>This section of the wiki is about <strong>testing</strong> Calamares; it details
+scenario’s that should be checked during acceptance testing, but
+also gives tips on how to configure systems (both
+physical and virtual) for testing Calamares.</p>
+</blockquote>
+
+<h2 id="test-system-setup">Test System Setup</h2>
+
+<p>A system suitable for testing Calamares need not be an expensive physical
+machine. A virtual machine (VM) will do.</p>
+
+<h3 id="virtualbox-setup">VirtualBox Setup</h3>
+
+<p>VirtualBox is a free, largely Free Software, virtual machine system with
+excellent support for multiple Linux systems with full graphical desktops
+running on a host. Setting up VirtualBox in general on the host system is
+outside the scope of this wiki.</p>
+
+<p>When configuring virtual machines for use in testing Calamares,</p>
+
+<ul>
+  <li>Give the VM at least 1GB of RAM; this is because most Calamares configurations
+have a requirements-check for 1GB of RAM or more. 4GB is recommended, for a
+reasonable system.</li>
+  <li>Give the VM at least 8GB of disk space; the default Calamares configuration
+wants 5.5GB, and most live-ISO systems with a graphical desktop will use that
+much. 20GB is recommended – that is small enough not to overload the host
+system with useless virtual disks, but large enough to allow experimentation
+with side-by-side installs, shared swap space, etc.</li>
+</ul>
+
+<p>You can configure the ssystem as a BIOS, or as an EFI machine under <em>Settings</em>
+-&gt; <em>System</em> -&gt; <em>Motherboard</em>, with the checkbox <em>Enable EFI</em>. Calamares should
+detect the difference automatically.</p>
+
+<h4 id="virtualbox-usb-pass-through">VirtualBox USB Pass-through</h4>
+
+<p>USB pass-through provides a USB device which is plugged in to the host system to
+the guest system as a local USB device. This allows you to, for instance,
+install with Calamares onto a physical USB stick, which can then be used to
+boot a physical machine.</p>
+
+<blockquote>
+  <p>This mini-HOWTO is thanks to @abucodonosor in #698</p>
+</blockquote>
+
+<ul>
+  <li>First download Oracle VM VirtualBox Extension Pack matching your VirtuaBox
+version and install it on the host. Check your user is in group vboxusers.
+You’ll need to reboot to load the VirtualBox drivers (or mess around with
+re-loading kernel modules).</li>
+  <li>Now fire up Vbox GUI and create some VM
+    <ul>
+      <li>click the VM , Settings -&gt; System and enable EFI</li>
+      <li>Settings -&gt; USB -&gt; Enable USB 2.0 or USB 3.0 (whatever you are using)</li>
+      <li><strong>do not</strong> add USB devices here do it from GUEST or using command line</li>
+    </ul>
+  </li>
+  <li>Plug in some USB stick on HOST</li>
+  <li>Fire up the VM (with an ISO that supports at least UEFI booting)
+    <ul>
+      <li>on GUEST now -&gt; Devices -&gt; USB (add the USB stick or devices you need)</li>
+      <li>on HOST, wait until GUEST is up and run
+        <div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>    VBoxManage list usbhost
+</code></pre></div>        </div>
+        <p>then look for the UUID of the USB device you want to attach to GUEST</p>
+        <div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>    VBoxManage controlvm &lt;VM_NAME&gt; usbattach &lt;THE_UUID&gt;
+</code></pre></div>        </div>
+      </li>
+    </ul>
+  </li>
+</ul>
+
+<h4 id="kde-neon-virtualbox-testing">KDE Neon VirtualBox Testing</h4>
+
+<ul>
+  <li>Boot a (recent-ish) KDE neon ISO image in VirtualBox</li>
+  <li>In the live system, get <em>deploycala.py</em> and run it:
+    <div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>curl -o dp.py https://calamares.io/deploycala.py
+python3 dp.py -N
+</code></pre></div>    </div>
+    <p>You will need considerable disk space in the live system (i.e. give it
+lots of RAM for tmpfs) to install all of the build requirements
+and then build calamares.</p>
+  </li>
+  <li>After the build, directory <code class="language-plaintext highlighter-rouge">~/calamares</code> contains the source checkout and
+<code class="language-plaintext highlighter-rouge">~/calamares/build</code> contains the build itself. Go into the
+build directory and build again, to be sure:
+    <div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>cd ~/calamares/build
+make -j4
+</code></pre></div>    </div>
+  </li>
+  <li>Since this is a live system, you can <code class="language-plaintext highlighter-rouge">sudo</code> to install the
+newly-built Calamares; on KDE neon, this ends up in
+“the right places”. However, the configuration for Calamares
+for the live image is <strong>not</strong> in the normal places where Calamares looks.
+So we need to install, then set environment variables,
+and then run Calamares
+with the <code class="language-plaintext highlighter-rouge">-X</code> flag (to use the XDG variables). It’s convenient to
+use <code class="language-plaintext highlighter-rouge">-D6</code> as well for extensive debug logging:
+    <div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>sudo make install
+export XDG_DATA_DIRS=/usr/share/calamares:/calamares/desktop
+export XDG_CONFIG_DIRS=/calamares/desktop
+sudo calamares -X -D6
+</code></pre></div>    </div>
+  </li>
+</ul>
+
+<h2 id="acceptance-test">Acceptance Test</h2>
+
+<h2 id="single-module-tests">Single-module tests</h2>
+
+<p>Calamares can be run from the build directory with a local configuration.
+Configure and build Calamares normally. Then copy in all of the configuration
+files for your distribution into the build directory.</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">settings.conf</code> goes in the top-level build directory,</li>
+  <li>configuration files for each module go in the <code class="language-plaintext highlighter-rouge">src/modules/&lt;module&gt;/</code>
+directory under the build (this mirrors the structure under the top-level
+source directory, too).
+If you have a fork of Calamares with the module configurations edited
+in the source-tree, the build will have copied all but <code class="language-plaintext highlighter-rouge">settings.conf</code>
+into the appropriate location.</li>
+</ul>
+
+<p>From the build-directory, run Calamares with the <em>-d</em> option; you can run
+it as a regular user, through sudo, or with pkexec, depending on what you
+want to test and how your distribution is set up.</p>
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>    $ ./calamares -d  # As regular user
+</code></pre></div></div>
+
+<h2 id="standalone-module-tests">Standalone module tests</h2>
+
+<p>You can test a single module <strong>outside</strong> of Calamares, without
+running Calamares at all, with the <code class="language-plaintext highlighter-rouge">loadmodule</code> test-executable.
+For this, you will have to have <a href="Develop-Guide">built Calamares</a>.
+Go to the build directory (the regular instructions put that
+at <code class="language-plaintext highlighter-rouge">build/</code> in the source directory).</p>
+
+<p>To load a single module without a UI, use:</p>
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>    $ ./loadmodule &lt;modulename&gt;
+</code></pre></div></div>
+<p>Fill in the name of the module to test instead of <code class="language-plaintext highlighter-rouge">&lt;modulename&gt;</code>,
+e.g. <em>dummycpp</em>. The jobs associated with the module are run, in order,
+as if Calamares had listed that module in the <em>exec</em> section of
+the configuration. Watch out for side effects!</p>
+
+<p>To load a single module with a UI, use:</p>
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>    $ ./loadmodule --ui &lt;modulename&gt;
+</code></pre></div></div>
+<p>The usual module interface is shown as if the module was listed in
+the <em>show</em> section of the configuration. The window might not be exactly
+the same size as usual, since the navigation controls are missing.</p>
+
+<p>Command-line options <code class="language-plaintext highlighter-rouge">-g &lt;filename&gt;</code> and <code class="language-plaintext highlighter-rouge">-j &lt;filename&gt;</code> can feed the module a
+specific
+global configuration or a specific job configuration.</p>
+
+<p>Use <code class="language-plaintext highlighter-rouge">-l &lt;lang&gt;</code> to specify a language to start the module in, if
+it should be different from the system language. This can be helpful
+when checking translations.</p>
+
+<p>Use <code class="language-plaintext highlighter-rouge">-b &lt;dir&gt;/branding.desc</code> to set a different branding directory. This can be
+helpful
+when testing new branding styles.</p>
+
+<h2 id="testing-the-slide-show">Testing the slide show</h2>
+
+<p>Developing the slideshow which is shown during the (long, slow) installation
+step can be tedious. You need to start, stop, restart and run through the
+installation many times. Clicking next, next through the keyboard and locale
+configurations becomes increasingly annoying. By changing the Calamares
+configuration you can speed up the process considerably.</p>
+
+<h3 id="slide-show-sources">Slide show sources</h3>
+
+<p>The slide show lives in the branding module. The default slide show is in
+<code class="language-plaintext highlighter-rouge">src/branding/default/show.qml</code>, and it uses QML support files from
+<code class="language-plaintext highlighter-rouge">src/qml/calamares/slideshow/</code>.</p>
+
+<p>When editing the slide show, make a copy to your own branding directory,
+and remember to keep editing the file there. Copy the file into the build
+directory for testing.</p>
+
+<h3 id="standalone-slide-show-tests">Standalone slide show tests</h3>
+
+<p>The <code class="language-plaintext highlighter-rouge">loadmodule</code> test-executable can also display the slideshow,
+with some fake jobs running while the slideshow is displayed.
+Use the <code class="language-plaintext highlighter-rouge">-s</code> flag to run the slideshow:</p>
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>    $ ./loadmodule -s
+</code></pre></div></div>
+<p>The <code class="language-plaintext highlighter-rouge">-l</code> and <code class="language-plaintext highlighter-rouge">-b</code> options affect branding and language as described
+above under <a href="#standalone-module-tests">standalone module tests</a>.
+The <code class="language-plaintext highlighter-rouge">-j</code> flag is not useful because there are no (non-fake) jobs to configure.</p>
+
+<p>The <code class="language-plaintext highlighter-rouge">-g</code> flag can be used to set up specific fake jobs with a fixed duration
+through global settings;
+if no global settings are provided, nine (9) fake jobs are added with
+varying durations, suitable for seeing through a slideshow of up to a minute.</p>
+
+<p>To create custom fake-job timing for the slideshow, create a file
+for the global settings (e.g. <code class="language-plaintext highlighter-rouge">slideshow.global</code>) and then pass
+that with the <code class="language-plaintext highlighter-rouge">-g</code> flag:</p>
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>    $ ./loadmodule -g slideshow.global -s
+</code></pre></div></div>
+<p>Bear in mind that the actual <strong>slideshow</strong> settings come from the
+branding directory; these slideshow settings are just for the jobs
+and the timing.</p>
+
+<p>The format for a fake-jobs global file is:</p>
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>---
+jobs:
+    - name: first job name
+      delay: 2
+    - name: next job
+      delay: 22
+</code></pre></div></div>
+<p>Additional global data maybe specified as well, but the important thing
+is that <em>jobs</em> must be a list, and each item in the list needs a <em>name</em>
+(which is the string that will be displayed while that job is running)
+and a <em>delay</em> (in seconds, for how long the job should take). A delay of 0
+is legal and will result in an instantaneous job.</p>
+
+<h3 id="reduced-configuration">Reduced configuration</h3>
+
+<p>For testing the slideshow, all you’re really interested in is the slideshow
+itself. So reduce the modules used by Calamares to a minimum. In
+<code class="language-plaintext highlighter-rouge">settings.conf</code>, in the build directory, reduce the <em>sequence</em> configuration
+to the following:</p>
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>    sequence:
+    - show:
+      - welcome
+    - exec:
+      - dummypython
+    - show:
+      - finished
+</code></pre></div></div>
+
+<p>Optionally, modify <code class="language-plaintext highlighter-rouge">src/modules/welcome/welcome.conf</code> (in the build directory!)
+to not require anything – you can run the slide show as a regular user.</p>
+
+<p>Modify the <em>dummypython</em> module so that it takes longer. In
+<code class="language-plaintext highlighter-rouge">src/modules/dummypython/</code> (again, in the build directory) the configuration
+file <code class="language-plaintext highlighter-rouge">dummypython.conf</code> contains a key <em>a_list</em>, with a list of items. Each item
+takes one second to process by the dummy Python module, so add a dozen or so
+more items to the list to give your slide show 12 more seconds to run. For
+example:</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>    a_list:
+      - "item1"
+      - "item2"
+      - "third"
+      - "later"
+      # And plenty more
+</code></pre></div></div>
+
+<p>Now run <code class="language-plaintext highlighter-rouge">./calamares -d</code> from the build directory. You should have only a single
+step, to click <em>next</em> on the welcome page, before the slide show starts running.
+Once it does, you can see progress reported by the dummy Python module.
+Afterwards, the finished step is displayed, with no change to the system at all.</p>
+
+        
+      </section>
+
+      <footer class="page__meta">
+        
+        
+
+
+        
+  <p class="page__date"><strong><i class="fas fa-fw fa-calendar-alt" aria-hidden="true"></i> Updated:</strong> <time datetime="2025-04-17">April 17, 2025</time></p>
+
+
+      </footer>
+
+      
+
+      
+  <nav class="pagination">
+    
+      <a href="/docs/develop-modules/" class="pagination--pager" title="Develop Modules
+">Previous</a>
+    
+    
+      <a href="/docs/translate-guide/" class="pagination--pager" title="Translator’s Guide
+">Next</a>
+    
+  </nav>
+
+    </div>
+
+    
+  </article>
+
+  
+  
+</div>
+
+    </div>
+
+    
+
+    <div id="footer" class="page__footer">
+      <footer>
+        <!-- start custom footer snippets -->
+
+<!-- end custom footer snippets -->
+        <div class="page__footer-follow">
+  <ul class="social-icons">
+    
+      <li><strong>Follow:</strong></li>
+    
+
+    
+      
+        
+      
+        
+      
+        
+          <li><a href="https://codeberg.org/Calamares/calamares" rel="nofollow noopener noreferrer" target="_blank"><i class="fas fa-code" aria-hidden="true"></i> Codeberg</a></li>
+        
+      
+        
+      
+        
+      
+        
+      
+        
+          <li><a href="https://webchat.kde.org/#/room/%23calamares:kde.org" rel="nofollow noopener noreferrer" target="_blank"><i class="far fa-comments" aria-hidden="true"></i> Matrix</a></li>
+        
+      
+    
+
+    <li><a href="/feed.xml"><i class="fas fa-fw fa-rss-square" aria-hidden="true"></i> Feed</a></li>
+  </ul>
+</div>
+
+<aside class="back_to__top">
+<a href="#site-nav"> <i class="fas fa-angle-double-up fa-2x"></i></a>
+</aside>
+
+<div class="page__footer-copyright">&copy; 2014 - 2026 . All trademarks and registered trademarks are the property of their respective owners. Calamares is a community project..</div>
+
+      </footer>
+    </div>
+
+    
+  <script src="/assets/js/main.min.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+  </body>
+</html>

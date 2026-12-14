@@ -1,0 +1,103 @@
+#!/bin/bash
+# ExecStartPre for GDM/display-manager: do not show the greeter while
+# marvinos-auto-setup is still working (first/second reboot). Login is for
+# the third reboot after /var/lib/marvinos/setup-completed exists.
+#
+# Prints progress to the console so a frozen plymouth/fb still leaves a trail
+# (Ctrl+Alt+F1/F2 if the graphical VT looks stuck).
+set -euo pipefail
+
+MARKER=/var/lib/marvinos/setup-completed
+PHASE=/var/lib/marvinos/auto-setup.phase
+NEED=/var/lib/marvinos/needs-setup
+SKIP=/var/lib/marvinos/skip-auto-setup
+LOG=/var/log/marvinos-wait-for-setup.log
+
+console_msg() {
+  local text="$1"
+  printf '%s\n' "[$(date -Is)] ${text}" >>"${LOG}" 2>/dev/null || true
+  printf '%s\n' "MarvinOS: ${text}" >/dev/console 2>/dev/null || true
+  for t in /dev/tty1 /dev/tty0; do
+    [ -w "${t}" ] || continue
+    printf '%s\n' "MarvinOS: ${text}" >"${t}" 2>/dev/null || true
+  done
+  if command -v plymouth >/dev/null 2>&1; then
+    plymouth display-message --text="$text" 2>/dev/null || true
+  fi
+}
+
+if grep -qs 'boot=live' /proc/cmdline 2>/dev/null; then
+  exit 0
+fi
+if grep -qs 'marvinos.skip_auto_setup=1' /proc/cmdline 2>/dev/null || [ -f "${SKIP}" ]; then
+  exit 0
+fi
+if [ -f "${MARKER}" ]; then
+  exit 0
+fi
+
+mkdir -p /var/log /var/lib/marvinos
+console_msg "holding login — waiting for auto-setup (first/second reboot). Keep install media inserted."
+
+deadline=$((SECONDS + 7200))
+last_report=0
+while [ "${SECONDS}" -lt "${deadline}" ]; do
+  if [ -f "${MARKER}" ]; then
+    console_msg "setup-completed — releasing login. Safe to remove install media."
+    exit 0
+  fi
+  if [ -f "${SKIP}" ]; then
+    console_msg "skip-auto-setup present — releasing login"
+    exit 0
+  fi
+
+  active=0
+  systemctl is-active --quiet marvinos-setup-firstboot.service 2>/dev/null && active=1
+  phase="$(cat "${PHASE}" 2>/dev/null || true)"
+
+  # Still working: oneshot active, or phase present while firstboot is (or was)
+  # recently running. A stale phase with inactive firstboot used to hold login
+  # forever after SIGTERM skipped schedule_reboot.
+  if [ "${active}" -eq 1 ]; then
+    if [ $((SECONDS - last_report)) -ge 20 ]; then
+      last_report=${SECONDS}
+      detail=""
+      if [ -f /var/log/marvinos-auto-setup-detail.log ]; then
+        detail="$(tail -n 1 /var/log/marvinos-auto-setup-detail.log 2>/dev/null | tr -d '\r' | cut -c1-90 || true)"
+      fi
+      if [ -n "${detail}" ]; then
+        console_msg "auto-setup (${phase:-unknown}, ${SECONDS}s) — ${detail}"
+      else
+        console_msg "auto-setup in progress (phase=${phase:-unknown}, ${SECONDS}s) — login held"
+      fi
+    fi
+    sleep 2
+    continue
+  fi
+
+  if [ -f "${PHASE}" ]; then
+    # firstboot exited but left a phase — give it a short grace for a detached
+    # reboot (systemd-run --on-active=2s), then release login so the machine
+    # is reachable instead of looping "holding login" forever.
+    if [ $((SECONDS - last_report)) -ge 20 ]; then
+      last_report=${SECONDS}
+      console_msg "auto-setup inactive with phase=${phase} (${SECONDS}s) — waiting briefly for reboot"
+    fi
+    # 15 minutes: firstboot can look briefly inactive around DKMS/TERMs while
+    # phase is still first/second-reboot; 90s released GDM mid-driver install.
+    if [ "${SECONDS}" -lt 900 ]; then
+      sleep 2
+      continue
+    fi
+    console_msg "auto-setup inactive with stale phase=${phase} — releasing login"
+    exit 0
+  fi
+
+  # Setup gave up (needs-setup, no phase) or never ran — allow login.
+  console_msg "auto-setup idle (needs-setup=$([[ -f ${NEED} ]] && echo yes || echo no)) — releasing login"
+  exit 0
+done
+
+# Timed out — release greeter so the machine stays reachable.
+console_msg "wait-for-setup timed out after ${SECONDS}s — releasing login"
+exit 0

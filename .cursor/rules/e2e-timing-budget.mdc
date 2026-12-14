@@ -1,0 +1,17 @@
+---
+description: Full install e2e ≤15 min; any step stuck >7 min is a failure
+alwaysApply: true
+---
+
+# Install / e2e timing budget
+
+- **Whole path** (live boot → Calamares → LUKS → three-reboot setup → login):
+  about **15 minutes tops**.
+- **Any one step** stuck or unchanged for **more than 7 minutes** means
+  something is wrong — do **not** keep waiting. Diagnose, recover, or stop and
+  tell the user.
+- Check in with the user about every **1–2 minutes** on long waits; never go
+  silent for 10–30+ minutes.
+- Offline ISO bundling is meant to keep first-boot setup off multi‑GB downloads;
+  a hang on `ollama pull`, random-wipe, or endless DKMS is a bug to fix, not a
+  wait to endure.

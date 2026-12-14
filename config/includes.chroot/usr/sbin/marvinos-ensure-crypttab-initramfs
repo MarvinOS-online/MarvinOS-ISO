@@ -1,0 +1,132 @@
+#!/bin/bash
+# After Calamares fstab: force Debian cryptsetup-initramfs 'initramfs' (and
+# 'luks') onto LUKS crypttab lines. Calamares clears crypttabOptions when
+# root is LUKS but /boot is plain — see fstab/main.py generate_crypttab_line_info.
+# Runs on the live host with dontChroot:true and target ROOT=${ROOT}.
+# Always exit 0.
+set +e
+
+# --- always-on host trace (even when ROOT missing) ---
+mkdir -p /var/log/marvinos /tmp
+TRACE=/var/log/marvinos/hook-trace.log
+{
+  echo "==== $(date -Is) argv=($*) envROOT=${ROOT:-<unset>} pwd=$PWD cmdline=$(tr -d '\0' </proc/cmdline 2>/dev/null | head -c 120)"
+} >>"$TRACE" 2>/dev/null || true
+
+resolve_root() {
+  local cand
+  # Prefer explicit args / env (Calamares passes ${ROOT} = rootMountPoint)
+  for cand in "$1" "${ROOT:-}" "${MARVINOS_TARGET_ROOT:-}"; do
+    cand="${cand//\'/}"
+    cand="${cand//\"/}"
+    if [[ -n "$cand" && -d "$cand/etc" && -d "$cand/usr" ]]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  # Debian helper method — most reliable while Calamares has target /proc mounted
+  cand="$(mount | grep proc | grep calamares | awk '{print $3}' | sed -e 's#/proc##g' | head -1 || true)"
+  if [[ -n "$cand" && -d "$cand/etc" && -d "$cand/usr" ]]; then
+    echo "$cand"
+    return 0
+  fi
+  # tempfile.mkdtemp(prefix="calamares-root-") — usually under /tmp or $TMPDIR
+  while read -r cand; do
+    if [[ -d "$cand/etc" && -d "$cand/usr" ]]; then
+      echo "$cand"
+      return 0
+    fi
+  done < <(find /tmp /var/tmp /run -maxdepth 2 -type d -name 'calamares-root-*' 2>/dev/null || true)
+  for cand in /tmp/calamares-root-* /var/tmp/calamares-root-* /tmp/calamares-*/root; do
+    if [[ -d "$cand/etc" && -d "$cand/usr" ]]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  # findmnt for btrfs/ext4 under /tmp (crypttab is a file, not a dir)
+  while read -r mp; do
+    if [[ -f "$mp/etc/os-release" && -d "$mp/usr/sbin" ]]; then
+      echo "$mp"
+      return 0
+    fi
+  done < <(findmnt -nlo TARGET -t btrfs,ext4 2>/dev/null | grep -E '^/(tmp|var/tmp)/' || true)
+  # Inside target chroot: /run may still be the live bind-mount, so do not
+  # require absence of /run/live/medium.
+  if [[ -f /etc/crypttab && -f /etc/debian_version && -d /usr/sbin ]]; then
+    echo "/"
+    return 0
+  fi
+  return 1
+}
+
+
+ROOT="$(resolve_root "${1:-}" || true)"
+
+log() { echo "marvinos-ensure-crypttab-initramfs: $*" >&2; }
+
+if [[ -z "$ROOT" || ! -d "$ROOT/etc" ]]; then
+  echo "SKIP no target ROOT argv=($*)" >>"$TRACE" 2>/dev/null || true
+  log "no target ROOT; skipping"
+  exit 0
+fi
+
+LOGDIR="$ROOT/var/log/marvinos"
+mkdir -p "$LOGDIR" /var/log/marvinos
+LOG="$LOGDIR/install-crypttab.log"
+HOSTLOG=/var/log/marvinos/install-crypttab.host.log
+
+CT="$ROOT/etc/crypttab"
+{
+  echo "================================================================"
+  echo "marvinos-ensure-crypttab-initramfs: start $(date -Is) ROOT=$ROOT"
+  if [[ ! -f "$CT" ]]; then
+    echo "ERROR: $CT missing"
+    exit 0
+  fi
+  echo "----- crypttab BEFORE -----"
+  cat -A "$CT"
+} | tee -a "$LOG" "$HOSTLOG"
+
+cp -a "$CT" "$LOGDIR/crypttab.before"
+
+python3 - "$CT" <<'PY' | tee -a "$LOG" "$HOSTLOG"
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+text = path.read_text()
+out = []
+changed = 0
+for line in text.splitlines(keepends=True):
+    raw = line
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#"):
+        out.append(raw)
+        continue
+    parts = stripped.split()
+    if len(parts) < 3:
+        out.append(raw)
+        continue
+    opts = parts[3] if len(parts) >= 4 else ""
+    opt_list = [o for o in opts.split(",") if o]
+    if "luks" not in opt_list:
+        opt_list.insert(0, "luks")
+        changed += 1
+    if "initramfs" not in opt_list:
+        opt_list.append("initramfs")
+        changed += 1
+    if "discard" not in opt_list:
+        opt_list.append("discard")
+        changed += 1
+    name, dev, key = parts[0], parts[1], parts[2]
+    out.append(f"{name} {dev} {key} {','.join(opt_list)}\n")
+path.write_text("".join(out))
+print(f"crypttab option tweaks: {changed}")
+PY
+
+{
+  echo "----- crypttab AFTER -----"
+  cat -A "$CT"
+  echo "marvinos-ensure-crypttab-initramfs: done $(date -Is)"
+} | tee -a "$LOG" "$HOSTLOG"
+cp -a "$CT" "$LOGDIR/crypttab.after"
+exit 0

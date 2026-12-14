@@ -1,0 +1,6 @@
+---
+type: job
+name: luks-prep-wipe
+interface: python
+script: main.py
+noconfig: true

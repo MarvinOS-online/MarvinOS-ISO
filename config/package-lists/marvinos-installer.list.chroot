@@ -1,0 +1,18 @@
+calamares
+calamares-settings-debian
+cryptsetup
+cryptsetup-initramfs
+btrfs-progs
+zenity
+keyutils
+gdisk
+dosfstools
+os-prober
+# UEFI bootloader must be in squashfs — offline Calamares cannot apt-fetch these.
+# Without them bootloader-config leaves an empty ESP and the disk fails to boot.
+grub-efi
+grub-efi-amd64
+grub-efi-amd64-bin
+grub2-common
+efibootmgr
+shim-signed

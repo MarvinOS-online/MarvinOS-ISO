@@ -1,0 +1,16 @@
+[org.gnome.desktop.background]
+picture-uri='file:///usr/share/backgrounds/marvinos/marvinos-default.png'
+picture-uri-dark='file:///usr/share/backgrounds/marvinos/marvinos-default.png'
+picture-options='zoom'
+primary-color='#0a1628'
+secondary-color='#0a1628'
+
+[org.gnome.desktop.screensaver]
+picture-uri='file:///usr/share/backgrounds/marvinos/login-background.png'
+primary-color='#0a1628'
+
+[org.gnome.desktop.interface]
+color-scheme='prefer-dark'
+
+[org.gnome.shell]
+favorite-apps=['firefox-esr.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.Terminal.desktop', 'org.gnome.Settings.desktop']

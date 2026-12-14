@@ -1,0 +1,418 @@
+#!/bin/bash
+# Post-install auto-setup for MarvinOS AIFS (holds GDM until the stack is ready).
+#
+# Boot / reboot vocabulary (installed system):
+#   Installer boot  — live ISO / Calamares (this script no-ops).
+#   First reboot    — first boot of the installed disk: install NVIDIA/CUDA
+#                     driver if needed, then reboot again (still before login).
+#   Second reboot   — continue marvinos-setup unattended (stack + model
+#                     downloads). Then reboot once more — still before login.
+#   Third reboot    — setup already complete; release the login screen.
+#
+# Opt out: kernel cmdline marvinos.skip_auto_setup=1
+#          or touch /var/lib/marvinos/skip-auto-setup
+set -euo pipefail
+
+MARKER=/var/lib/marvinos/setup-completed
+PHASE=/var/lib/marvinos/auto-setup.phase
+LOG=/var/log/marvinos-auto-setup.log
+NEED=/var/lib/marvinos/needs-setup
+
+mkdir -p /var/lib/marvinos /var/log
+exec >>"${LOG}" 2>&1
+
+log() { echo "[$(date -Is)] $*"; }
+
+# Belt-and-suspenders: purge live Installer / Calamares launchers on installed
+# boots (Calamares remove-live can miss the target mount during install).
+if ! grep -qs 'boot=live' /proc/cmdline 2>/dev/null; then
+  if [[ -x /usr/sbin/marvinos-remove-live-installer ]]; then
+    /usr/sbin/marvinos-remove-live-installer >/dev/null 2>&1 || true
+  fi
+fi
+
+# Always try the real console/TTY as well as plymouth. On QEMU/bochs the
+# framebuffer often freezes on early dmesg; plymouth may be gone or invisible
+# while auto-setup is still working — console lines are the fallback.
+console_msg() {
+  local text="$1"
+  printf '%s\n' "MarvinOS: ${text}" >/dev/console 2>/dev/null || true
+  for t in /dev/tty1 /dev/tty0; do
+    [ -w "${t}" ] || continue
+    printf '%s\n' "MarvinOS: ${text}" >"${t}" 2>/dev/null || true
+  done
+}
+
+plymouth_msg() {
+  if command -v plymouth >/dev/null 2>&1; then
+    plymouth display-message --text="$1" 2>/dev/null || true
+  fi
+  console_msg "$1"
+}
+
+DETAIL_LOG=/var/log/marvinos-auto-setup-detail.log
+
+# Keep refreshing splash + console so long model pulls still show context.
+# Also surface the last lines of the detail log so the console is not a frozen
+# one-liner while apt/driver/model work runs for many minutes.
+plymouth_pulse_start() {
+  local text="$1"
+  plymouth_msg "${text}"
+  (
+    local n=0
+    while true; do
+      sleep 10
+      n=$((n + 10))
+      local tail_line=""
+      if [ -f "${DETAIL_LOG}" ]; then
+        tail_line="$(tail -n 1 "${DETAIL_LOG}" 2>/dev/null | tr -d '\r' | cut -c1-100 || true)"
+      fi
+      if [ -n "${tail_line}" ]; then
+        plymouth_msg "${text}  [${n}s] ${tail_line}"
+      else
+        plymouth_msg "${text}  [${n}s elapsed — still working]"
+      fi
+      # Full-ish heartbeat on tty so users who switch VT see movement
+      console_msg "still working (${n}s) — see ${DETAIL_LOG}"
+    done
+  ) &
+  PLYMOUTH_PULSE_PID=$!
+}
+
+plymouth_pulse_stop() {
+  if [ -n "${PLYMOUTH_PULSE_PID:-}" ]; then
+    kill "${PLYMOUTH_PULSE_PID}" 2>/dev/null || true
+    wait "${PLYMOUTH_PULSE_PID}" 2>/dev/null || true
+    PLYMOUTH_PULSE_PID=
+  fi
+}
+
+# Pre-setup ISO blacklists nvidia* so nothing binds the GPU early. After the
+# proprietary/open driver is installed those stubs must be removed or the
+# second reboot never sees CUDA and falls through to thin/CPU mode.
+allow_nvidia_modules() {
+  local f=/etc/modprobe.d/marvinos-blacklist-nouveau.conf
+  if [ -f "${f}" ] && grep -qsE '^(blacklist|install) nvidia' "${f}"; then
+    cat >"${f}" <<'EOF'
+# Nouveau only — proprietary/open NVIDIA modules must load after marvinos-setup.
+blacklist nouveau
+options nouveau modeset=0
+install nouveau /bin/true
+EOF
+    log "removed pre-setup nvidia* blacklist stubs from ${f}"
+  fi
+  # Never block the reboot path on update-initramfs (can run for many minutes
+  # after a DKMS NVIDIA install). Blacklist file change is enough for the next
+  # boot; refresh initramfs in the background best-effort.
+  if command -v update-initramfs >/dev/null 2>&1; then
+    ( update-initramfs -u >/dev/null 2>&1 || true ) &
+  fi
+}
+
+schedule_reboot() {
+  local reason="$1"
+  log "scheduling reboot (${reason})"
+  sync
+  # Detach reboot, then stay running so GDM (After=this oneshot) cannot
+  # start in the window before the kernel actually reboots.
+  systemd-run --unit=marvinos-auto-setup-reboot.service --on-active=2s /bin/systemctl reboot \
+    || systemctl reboot || true
+  sleep 120
+  log "reboot still pending — forcing"
+  systemctl reboot --force || reboot -f || true
+  sleep infinity
+}
+
+is_live() {
+  grep -qs 'boot=live' /proc/cmdline 2>/dev/null && return 0
+  [ -d /lib/live/mount/rootfs ] && return 0
+  [ -d /run/live/rootfs ] && return 0
+  return 1
+}
+
+has_nvidia_pci() {
+  if command -v lspci >/dev/null 2>&1; then
+    lspci -nn 2>/dev/null | grep -qiE 'VGA compatible controller.*NVIDIA|3D controller.*NVIDIA' && return 0
+  fi
+  return 1
+}
+
+nvidia_ok() {
+  command -v nvidia-smi >/dev/null 2>&1 || return 1
+  nvidia-smi -L >/dev/null 2>&1 || return 1
+  return 0
+}
+
+stack_up() {
+  systemctl is-active --quiet marvinos.target 2>/dev/null
+}
+
+mark_done() {
+  rm -f "${NEED}" "${PHASE}"
+  touch "${MARKER}"
+  log "setup completed — login will be available on this boot"
+  plymouth_msg "MarvinOS setup complete — starting login. Safe to remove install media."
+}
+
+# If systemd stops us mid-NVIDIA install (reboot / SIGTERM), continue after reboot.
+on_signal() {
+  local sig="$1"
+  log "received ${sig} during auto-setup"
+  plymouth_pulse_stop
+  # Do not clobber phase after setup-completed (reboot TERM is expected).
+  if [ -f "${MARKER}" ]; then
+    exit 0
+  fi
+  local phase_now
+  phase_now="$(cat "${PHASE}" 2>/dev/null || true)"
+  # After a live NVIDIA .run / DKMS install, nvidia-smi can look OK while a
+  # reboot is still required. Requiring !nvidia_ok here left phase stuck at
+  # first-reboot when TERM arrived right after exit-10 (wait-for-setup then
+  # held login forever on the stale phase file).
+  if has_nvidia_pci && [ "${phase_now}" = "first-reboot" ]; then
+    allow_nvidia_modules
+    echo "second-reboot" >"${PHASE}"
+    sync
+    log "marked second-reboot after ${sig} (driver reboot still required; nvidia-smi may already look OK)"
+    # Detach reboot so wait-for-setup does not sit on a dead firstboot forever.
+    systemd-run --unit=marvinos-auto-setup-reboot.service --on-active=2s /bin/systemctl reboot \
+      || systemctl reboot || true
+  elif [ "${phase_now}" = "second-reboot" ]; then
+    # TERM mid second-reboot (failed setup, forced reset, etc.) used to leave
+    # phase=second-reboot with no schedule_reboot — wait-for-setup held GDM.
+    # Clear phase so needs-setup / idle release can show login; keep NEED.
+    touch "${NEED}"
+    rm -f "${PHASE}"
+    sync
+    log "cleared second-reboot phase after ${sig} — needs-setup remains for Finish Setup"
+  elif has_nvidia_pci && ! nvidia_ok; then
+    echo "second-reboot" >"${PHASE}"
+    sync
+    log "marked second-reboot after ${sig}"
+  fi
+  exit 0
+}
+trap 'on_signal TERM' TERM
+trap 'on_signal INT' INT
+trap 'on_signal HUP' HUP
+trap 'plymouth_pulse_stop' EXIT
+
+if is_live; then
+  log "installer/live session — skip"
+  exit 0
+fi
+
+if grep -qs 'marvinos.skip_auto_setup=1' /proc/cmdline 2>/dev/null \
+  || [ -f /var/lib/marvinos/skip-auto-setup ]; then
+  log "opt-out present — skip"
+  exit 0
+fi
+
+# Third reboot (or any later boot): setup already finished → release login.
+if [ -f "${MARKER}" ]; then
+  log "setup-completed marker present — third reboot / login boot"
+  plymouth_msg "MarvinOS setup complete — starting login. Safe to remove install media."
+  exit 0
+fi
+
+if stack_up; then
+  mark_done
+  exit 0
+fi
+
+if ! command -v marvinos-setup >/dev/null 2>&1; then
+  log "marvinos-setup missing — leave needs-setup flag"
+  touch "${NEED}"
+  exit 0
+fi
+
+# Migrate older phase names from prior ISOs.
+raw_phase="$(cat "${PHASE}" 2>/dev/null || echo first-reboot)"
+case "${raw_phase}" in
+  first-reboot|second-reboot|third-reboot) phase="${raw_phase}" ;;
+  post-driver-reboot) phase=second-reboot ;;  # old name = continue after driver
+  pending|""|running) phase=first-reboot ;;
+  *)
+    log "unknown phase file value '${raw_phase}' — treating as first-reboot"
+    phase=first-reboot
+    ;;
+esac
+
+log "start phase=${phase}"
+
+export DEBIAN_FRONTEND=noninteractive
+export MARVINOS_ASSUME_YES=1
+# Newer setup-native treats -y as assume-yes + allow driver downgrade.
+export MARVINOS_ALLOW_DRIVER_DOWNGRADE=1
+
+# Plant ISO offline Ollama models into OLLAMA_MODELS before marvinos-setup
+# pulls. Primary path is Calamares shellprocess@marvinos-offline-bundle; this
+# is a second chance if the installer medium is still attached, and always
+# normalizes ollama:ollama ownership/modes to match a normal `ollama pull`.
+ensure_offline_ollama_models() {
+  local models=/var/lib/marvinos/ollama/models
+  console_msg "ensuring offline Ollama models under ${models}"
+  log "ensure_offline_ollama_models: start"
+  if [[ -x /usr/sbin/marvinos-install-offline-bundle ]]; then
+    # Re-run plant when medium is present; no-op / ownership fix when already copied.
+    /usr/sbin/marvinos-install-offline-bundle / >>"${LOG}" 2>&1 \
+      || log "ensure_offline_ollama_models: plant exited $? (ok if medium gone and models already present)"
+  fi
+  mkdir -p "${models}"
+  if id -u ollama >/dev/null 2>&1; then
+    chown -R ollama:ollama /var/lib/marvinos/ollama 2>/dev/null || true
+    find "${models}" -type d -exec chmod 755 {} + 2>/dev/null || true
+    find "${models}" -type f -exec chmod 644 {} + 2>/dev/null || true
+  fi
+  if [[ -d "${models}/blobs" ]]; then
+    log "ensure_offline_ollama_models: ready ($(du -sh "${models}" 2>/dev/null | awk '{print $1}'))"
+  else
+    log "ensure_offline_ollama_models: no blobs yet — marvinos-setup may ollama pull"
+  fi
+}
+
+run_setup() {
+  ensure_offline_ollama_models
+  console_msg "starting marvinos-setup (detailed log: ${DETAIL_LOG})"
+  log "starting marvinos-setup → ${DETAIL_LOG}"
+  : >"${DETAIL_LOG}"
+  set +e
+  # Stream setup to detail log + mirror key lines to the console.
+  # Prefer -y when the wrapper/scripts support it (2026.12.10+).
+  local setup_cmd=(marvinos-setup)
+  if marvinos-setup -h 2>/dev/null | grep -q -- '--yes'; then
+    setup_cmd=(marvinos-setup -y)
+  fi
+  "${setup_cmd[@]}" 2>&1 | tee -a "${DETAIL_LOG}" | while IFS= read -r line || [ -n "${line}" ]; do
+    echo "${line}" >>"${LOG}"
+    case "${line}" in
+      "==>"*|*"nvidia-driver"*|*"ollama pull"*|*"ok   "*|*"FAIL"*|*"ERROR"*|*"REBOOT"*|*"already present"*)
+        console_msg "${line}"
+        ;;
+    esac
+  done
+  local rc=${PIPESTATUS[0]}
+  set -e
+  log "marvinos-setup exit=${rc}"
+  console_msg "marvinos-setup finished (exit ${rc})"
+  return "${rc}"
+}
+
+case "${phase}" in
+  first-reboot)
+    # First reboot of the installed system: driver install, then reboot again.
+    echo "first-reboot" >"${PHASE}"
+    sync
+    touch "${NEED}"
+    plymouth_pulse_start "MarvinOS first reboot — installing NVIDIA/CUDA driver. Keep install media inserted (login comes later)."
+    set +e
+    run_setup
+    setup_rc=$?
+    set -e
+    plymouth_pulse_stop
+
+    if stack_up && nvidia_ok; then
+      # Driver was already fine; setup finished in one pass — still do a clean
+      # reboot so login is always the final "third" boot after stack bring-up.
+      echo "third-reboot" >"${PHASE}"
+      touch "${MARKER}"
+      rm -f "${NEED}"
+      sync
+      plymouth_msg "MarvinOS setup finished — rebooting to login. Safe to remove install media."
+      schedule_reboot "setup finished without driver change"
+      exit 0
+    fi
+
+    if stack_up && ! has_nvidia_pci; then
+      echo "third-reboot" >"${PHASE}"
+      touch "${MARKER}"
+      rm -f "${NEED}"
+      sync
+      plymouth_msg "MarvinOS setup finished — rebooting to login. Safe to remove install media."
+      schedule_reboot "CPU/thin setup finished"
+      exit 0
+    fi
+
+    # Driver path: PCI NVIDIA present but nvidia-smi not usable yet.
+    # Also honor setup exit 10 (reboot required) even if nvidia-smi briefly
+    # looks OK after a live .run — missing this left first-reboot stuck with
+    # "reboot required" text and no schedule_reboot (blew past the 7‑min step).
+    if [ "${setup_rc}" -eq 10 ] || (has_nvidia_pci && ! nvidia_ok); then
+      allow_nvidia_modules
+      echo "second-reboot" >"${PHASE}"
+      sync
+      log "NVIDIA driver staged (rc=${setup_rc}) — second reboot next (models/stack)"
+      plymouth_msg "NVIDIA driver installed — keep install media inserted for second reboot (models/setup)."
+      schedule_reboot "NVIDIA driver needs reboot"
+      exit 0
+    fi
+
+    # Thin/CPU success without marvinos.target, or unexpected rc.
+    if [ "${setup_rc}" -eq 0 ]; then
+      echo "third-reboot" >"${PHASE}"
+      touch "${MARKER}"
+      rm -f "${NEED}"
+      sync
+      log "marvinos-setup succeeded (thin/cpu) — rebooting to login"
+      plymouth_msg "MarvinOS setup finished — rebooting to login. Safe to remove install media."
+      schedule_reboot "thin/cpu setup finished"
+      exit 0
+    fi
+
+    log "setup failed (rc=${setup_rc}) on first reboot — leaving needs-setup for manual Finish"
+    touch "${NEED}"
+    rm -f "${PHASE}"
+    ;;
+
+  second-reboot)
+    # Second reboot: driver should be live; finish stack + download models; then
+    # reboot once more so the user only logs in on the third reboot.
+    echo "second-reboot" >"${PHASE}"
+    sync
+    touch "${NEED}"
+    allow_nvidia_modules
+    # Load modules now if the driver is installed but was previously stubbed out.
+    modprobe nvidia 2>/dev/null || true
+    modprobe nvidia_uvm 2>/dev/null || true
+    plymouth_pulse_start "MarvinOS second reboot — finishing setup & models. Keep install media inserted (no login yet)."
+    set +e
+    run_setup
+    setup_rc=$?
+    set -e
+    plymouth_pulse_stop
+
+    if stack_up || { nvidia_ok && [ "${setup_rc}" -eq 0 ]; } || [ "${setup_rc}" -eq 0 ]; then
+      echo "third-reboot" >"${PHASE}"
+      touch "${MARKER}"
+      rm -f "${NEED}"
+      sync
+      log "second reboot setup OK — third reboot for login"
+      plymouth_msg "Models ready — third reboot: starting login. Safe to remove install media."
+      schedule_reboot "second reboot setup complete"
+      exit 0
+    fi
+
+    if nvidia_ok; then
+      log "driver OK but marvinos-setup rc=${setup_rc} on second reboot — needs-setup remains"
+      touch "${NEED}"
+      rm -f "${PHASE}"
+      exit 1
+    fi
+    log "second reboot still missing NVIDIA — needs-setup remains"
+    touch "${NEED}"
+    rm -f "${PHASE}"
+    exit 1
+    ;;
+
+  third-reboot)
+    # Should normally have MARKER already; be defensive.
+    log "third reboot phase without marker — marking done and releasing login"
+    mark_done
+    exit 0
+    ;;
+
+  *)
+    log "unknown phase ${phase}"
+    exit 1
+    ;;
+esac

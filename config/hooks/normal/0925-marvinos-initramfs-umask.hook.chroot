@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+# Restrictive umask when /crypto_keyfile.bin is embedded in the initramfs.
+CONF=/etc/initramfs-tools/initramfs.conf
+if [ -f "$CONF" ]; then
+  if grep -q '^UMASK=' "$CONF"; then
+    sed -i 's/^UMASK=.*/UMASK=0077/' "$CONF"
+  elif grep -q '^#UMASK=' "$CONF"; then
+    sed -i 's/^#UMASK=.*/UMASK=0077/' "$CONF"
+  else
+    printf '\nUMASK=0077\n' >> "$CONF"
+  fi
+fi

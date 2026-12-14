@@ -1,0 +1,111 @@
+#!/bin/sh
+set -e
+FNOME="FNOME"
+LOGO=/usr/share/pixmaps/marvinos-logo.png
+
+echo "FNOME rebrand: presenting GNOME as ${FNOME}, logos as MarvinOS"
+
+# Recompile gsettings overrides if glib schemas exist
+if command -v glib-compile-schemas >/dev/null 2>&1 && [ -d /usr/share/glib-2.0/schemas ]; then
+  glib-compile-schemas /usr/share/glib-2.0/schemas || true
+fi
+
+# Refresh dconf system DB
+if command -v dconf >/dev/null 2>&1; then
+  mkdir -p /etc/dconf/db
+  dconf update 2>/dev/null || true
+fi
+
+# Relabel session entries that still say "GNOME"
+for f in /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop; do
+  [ -f "$f" ] || continue
+  # Skip our already-branded fnome.desktop Name= line handling via sed below
+  sed -i \
+    -e "s/^Name=GNOME$/Name=${FNOME}/" \
+    -e "s/^Name=GNOME on[^=]*/Name=${FNOME}/" \
+    -e "s/^Name=\(.*\)GNOME\(.*\)$/Name=\1${FNOME}\2/" \
+    -e "s/^Comment=.*GNOME.*/Comment=${FNOME} desktop session/" \
+    "$f" 2>/dev/null || true
+done
+
+# User-visible .desktop Name=/GenericName= strings: GNOME → FNOME
+# Limit to share apps/sessions to avoid mangling package internals blindly
+find /usr/share/applications /usr/share/wayland-sessions /usr/share/xsessions \
+  -type f -name '*.desktop' 2>/dev/null | while read -r desk; do
+  grep -q 'GNOME\|Gnome\|gnome' "$desk" 2>/dev/null || continue
+  sed -i \
+    -e "s/\bGNOME\b/${FNOME}/g" \
+    -e "s/\bGnome\b/${FNOME}/g" \
+    "$desk" 2>/dev/null || true
+done
+
+# About / help app names that hardcode GNOME
+for f in \
+  /usr/share/applications/gnome-*-about*.desktop \
+  /usr/share/applications/org.gnome.Settings.desktop \
+  /usr/share/applications/org.gnome.Shell.desktop \
+  /usr/share/applications/gnome-session*.desktop
+ do
+  [ -f "$f" ] || continue
+  sed -i -e "s/\bGNOME\b/${FNOME}/g" -e "s/\bGnome\b/${FNOME}/g" "$f" || true
+done
+
+# Overwrite common GNOME logo / foot / distributor art with MarvinOS mark
+if [ -f "$LOGO" ]; then
+  for dest in \
+    /usr/share/pixmaps/gnome-logo.png \
+    /usr/share/pixmaps/gnome-logo-text.png \
+    /usr/share/pixmaps/gnome-logo-text-dark.png \
+    /usr/share/icons/hicolor/scalable/apps/org.gnome.Settings.svg \
+    /usr/share/icons/hicolor/scalable/apps/org.gnome.Shell.svg \
+    /usr/share/icons/Adwaita/*/places/start-here.png \
+    /usr/share/icons/hicolor/*/places/start-here.png \
+    /usr/share/icons/hicolor/*/apps/gnome-logo-icon-symbolic.png \
+    /usr/share/plymouth/debian-logo.png
+  do
+    for d in $dest; do
+      [ -e "$d" ] || continue
+      # Only replace raster targets we can safely overwrite with PNG
+      case "$d" in
+        *.png|*/debian-logo.png)
+          cp -f "$LOGO" "$d" 2>/dev/null || true
+          ;;
+      esac
+    done
+  done
+
+  # Distributor logo paths used by gnome-control-center / about-distro
+  for s in 16 22 24 32 48 64 128 256 512; do
+    for dir in /usr/share/icons/hicolor/${s}x${s}/apps; do
+      [ -d "$dir" ] || continue
+      for name in distributor-logo.png start-here.png gnome-logo.png fnome-logo.png; do
+        if [ -e "${dir}/${name}" ] || [ "$name" = "distributor-logo.png" ]; then
+          cp -f /usr/share/icons/hicolor/256x256/apps/marvinos-logo.png "${dir}/${name}" 2>/dev/null \
+            || cp -f "$LOGO" "${dir}/${name}" 2>/dev/null || true
+        fi
+      done
+    done
+  done
+fi
+
+# GDM greeter background when possible
+if [ -d /etc/gdm3 ]; then
+  mkdir -p /etc/gdm3 /etc/dconf/db/gdm.d /etc/dconf/profile
+  if [ -f /usr/share/backgrounds/marvinos/login-background.png ]; then
+    cat > /etc/dconf/db/gdm.d/00-marvinos <<'GDM'
+[org/gnome/desktop/background]
+picture-uri='file:///usr/share/backgrounds/marvinos/login-background.png'
+picture-options='zoom'
+GDM
+    if [ ! -f /etc/dconf/profile/gdm ]; then
+      printf '%s\n' 'user-db:user' 'system-db:gdm' > /etc/dconf/profile/gdm
+    fi
+    dconf update 2>/dev/null || true
+  fi
+fi
+
+# Prefer FNOME session as default for gdm greeter if configured via accountsservice later
+mkdir -p /etc/skel/.config
+echo "FNOME=${FNOME}" > /etc/skel/.config/marvinos-desktop-brand
+
+echo "FNOME rebrand hook applied."

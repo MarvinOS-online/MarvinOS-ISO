@@ -1,0 +1,40 @@
+---
+componentName: marvinos
+welcomeStyleCalamares: true
+welcomeExpandingLogo: true
+windowExpanding: normal
+# Fit 1280×720/800 VMs (GNOME top bar eats height); ScrollViews handle overflow.
+windowSize: 1100px,700px
+windowPlacement: center
+
+strings:
+  productName: MarvinOS
+  shortProductName: MarvinOS
+  version: 0.1
+  shortVersion: 0.1
+  versionedName: MarvinOS 0.1
+  shortVersionedName: MarvinOS 0.1
+  bootloaderEntryName: MarvinOS
+  productUrl: https://github.com/MarvinOS-online
+  supportUrl: https://github.com/MarvinOS-online/MarvinOS-AIFS/issues
+  knownIssuesUrl: https://github.com/MarvinOS-online/MarvinOS-AIFS/issues
+  releaseNotesUrl: https://github.com/MarvinOS-online/MarvinOS-AIFS/releases
+  donateUrl: https://github.com/MarvinOS-online
+
+sidebar: widget
+navigation: widget
+
+images:
+  productLogo: product-logo.png
+  productIcon: product-logo.png
+  productWelcome: welcome.png
+
+slideshow: show.qml
+
+style:
+  SidebarBackground: "#2b2b2b"
+  SidebarText: "#f0f0f0"
+  SidebarTextCurrent: "#ffffff"
+  SidebarBackgroundCurrent: "#444444"
+
+slideshowAPI: 2

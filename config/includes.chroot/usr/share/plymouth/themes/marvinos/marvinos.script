@@ -1,0 +1,8 @@
+# Minimal image-centered splash
+wallpaper_image = Image("logo.png");
+screen_width = Window.GetWidth();
+screen_height = Window.GetHeight();
+scaled = wallpaper_image.Scale(screen_width / 4, screen_width / 4);
+scaled_sprite = Sprite(scaled);
+scaled_sprite.SetX(screen_width / 2 - scaled.GetWidth() / 2);
+scaled_sprite.SetY(screen_height / 2 - scaled.GetHeight() / 2);

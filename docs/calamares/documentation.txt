@@ -1,0 +1,163 @@
+   #Calamares Feed
+
+Skip links
+
+     * Skip to primary navigation
+     * Skip to content
+     * Skip to footer
+
+   Calamares The universal installer framework
+     * News
+     * About
+     * Code
+     * Issues
+     * Docs
+     * Guide
+
+   (BUTTON) Toggle menu
+
+Documentation
+
+   [ ] Toggle menu
+     * Getting Started
+          + Documentation
+     * Deploy
+          + Guide
+          + Known Issues
+          + Configuration
+          + OEM Mode
+          + Appimage
+          + LUKS
+     * Develop
+          + Guide
+          + Code
+          + Codeberg
+          + Design
+          + Global Storage
+          + Modules
+     * Test and Translate
+          + Tester's Guide
+          + Translator's Guide
+
+On this page
+
+     * Support
+     * How to Help
+     * Developer’s Guide
+     * Tester’s Guide
+     * Deployer’s Guide
+     * User’s Guide
+     * Translator’s Guide
+     * Code of Conduct
+
+   Codeberg releases Travis Build Status Coverity Scan Build Status
+   License Issues
+
+   The documentation is for contributors to Calamares: the translators,
+   developers, and deployers using Calamares as a framework / application
+   for installing a Linux system. There is also generic user documentation
+   that applies to installing-your- system, which might be used by a
+   distro as a basis for their own installer documentation.
+
+   ProTip: Calamares is the universal installer framework. For Calamares,
+   universal means that Calamares can be configured for any Linux
+   distribution to act as installer for that distribution’s ISO and
+   memory-stick images. It does not mean that Calamares, as provided in
+   source, can install any Linux. Users of Calamares are the people who
+   make the distribution images, not the people who eventually install
+   those images (although there’s a user’s guide linked above too.).
+
+Support
+
+     * Bug Reports
+     * Continuous Integration
+     * Join us on Matrix
+     * Chat on IRC
+
+How to Help
+
+     * Send good Bug Reports and use Codeberg Labels
+     * Contribute Translations
+     * Contribute Code
+     * Contribute Documentation
+
+Developer’s Guide
+
+   The developer’s guide contains information on building Calamares, on
+   its design, and localization. Much of the technical documentation is in
+   README files in the source code, though, where it is much closer to the
+   things it documents. Of particular interest is the /ci/ directory,
+   which is where things-that-are-not-Calamares-itself but related to
+   Calamares development (like the Continuous Integration scripts, like
+   translation tools, and development documentation) end up.
+     * Coding Style
+     * Release Process :clipboard:
+
+Tester’s Guide
+
+   While developing Calamares, it needs testing on virtual or physical
+   machines. The Tester’s Guide provides advice on setting up
+   test-systems. It also explains the acceptance tests that should (or
+   might) be done on Calamares.
+
+Deployer’s Guide
+
+   The deployer’s guide describes how to deploy Calamares in your
+   distribution Live CD or other medium. This is the guide to read when
+   Calamares works and runs properly on your development systems, and
+   you’re ready to integrate it with the distribution’s install medium.
+
+   (In addition there is a list of known issues, common configuration tips
+   and some documentation on specialized topics like LUKS)
+
+User’s Guide
+
+   The user’s guide is intended to be generic instructions for installing
+   with Calamares.
+
+Translator’s Guide
+
+   You can help by translating Calamares into your own language!
+
+   There are some general translation guidelines in the translator’s
+   guide.
+
+Code of Conduct
+
+   The Calamares community – of developers, translators, and downstream
+   (distro) users – aims to be courteous, professional, and inclusive.
+   Harrassment, discriminatory statements and abuse are not tolerated. In
+   general, we apply the KDE Code of Conduct and the GNOME Code of Conduct
+   (the rules of decent behavior in both communities are pretty much the
+   same).
+
+   This has a few consequences where the admins of the Calamares community
+   will take action:
+     * abusive and harrassing comments on issues and pull-requests will be
+       removed.
+     * off-topic and irrelevant comments on issues and pull-requests may
+       be removed (off-topic comments that could be a topic in their own
+       right, may be re-posted to a relevant issue though).
+
+   Other considerations in comments:
+     * comment on code, comment on design, ask questions about the intent
+       of feature requests or pull-requests, but assume good intentions. A
+       request is just a request, and “no” is just as good as “no, that’s
+       stupid”.
+     * English is the common language of the project. It is the first
+       language of a minority of the project. Take language issues into
+       account.
+     * Non-English comments will probably be ignored or removed; special
+       circumstances may apply.
+
+   Updated: April 20, 2025
+
+   Previous Next
+
+     * Follow:
+     * Codeberg
+     * Matrix
+     * Feed
+
+   © 2014 - 2026 . All trademarks and registered trademarks are the
+   property of their respective owners. Calamares is a community project..

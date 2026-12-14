@@ -1,0 +1,46 @@
+#!/bin/sh
+# ISO-only tweaks after marvinos-desktop is installed into the squashfs.
+# Does NOT modify the AIFS git tree or rebuild the .deb — only the live image.
+set -e
+
+echo "Applying MarvinOS offline-setup tweaks in chroot"
+
+# Prefer offline Ollama models: skip `ollama pull` when the tag is already local
+# (Calamares copies ISO marvinos-offline/ollama into /var/lib/marvinos/ollama).
+# Newer debs (2026.12.12.1027+) already include skip + DATA_ROOT plant; keep
+# this patch for older staged packages.
+SETUP=/opt/marvinos/native/bin/setup-native.sh
+if [ -f "$SETUP" ] && ! grep -q 'already present — skip download' "$SETUP"; then
+  python3 - <<'PY'
+from pathlib import Path
+p = Path("/opt/marvinos/native/bin/setup-native.sh")
+text = p.read_text()
+old = """    echo \"    -> ollama pull ${model}\"
+    OLLAMA_HOST=127.0.0.1:11434 ollama pull \"${model}\""""
+new = """    if OLLAMA_HOST=127.0.0.1:11434 ollama list 2>/dev/null | awk 'NR>1 {print $1}' | grep -Fxq \"${model}\"; then
+      echo \"    ok   ${model} (already present — skip download)\"
+      continue
+    fi
+    echo \"    -> ollama pull ${model}\"
+    OLLAMA_HOST=127.0.0.1:11434 ollama pull \"${model}\""""
+if old not in text:
+    raise SystemExit("setup-native.sh pull block not found; skip patch")
+p.write_text(text.replace(old, new, 1))
+print("    patched setup-native.sh for offline ollama skip")
+PY
+fi
+
+# Point default Piper model at libritts-high if the package still names an old voice
+ENVF=/opt/marvinos/native/env/system.env.template
+if [ -f "$ENVF" ]; then
+  sed -i 's|en_US-libritts_r-medium|en_US-libritts-high|g' "$ENVF" || true
+fi
+NATIVE_ENV_EX=/opt/marvinos/native/bin/install-systemd.sh
+if [ -f "$NATIVE_ENV_EX" ]; then
+  sed -i 's|en_US-libritts_r-medium|en_US-libritts-high|g' "$NATIVE_ENV_EX" || true
+fi
+
+chmod +x /usr/sbin/marvinos-install-offline-bundle 2>/dev/null || true
+chmod +x /usr/sbin/marvinos-auto-setup /usr/sbin/marvinos-wait-for-setup 2>/dev/null || true
+
+echo "offline-setup tweaks complete"

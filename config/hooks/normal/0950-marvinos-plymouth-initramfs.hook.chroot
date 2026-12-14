@@ -1,0 +1,70 @@
+#!/bin/bash
+# Late safety net: re-apply MarvinOS Plymouth art and force a real initramfs
+# rebuild so /live/initrd.img on the ISO matches the squashfs theme.
+# Must run AFTER 0900 (art) and 0926 (wrapper). Calling update-initramfs by
+# name after 0926 is a live no-op — always use update-initramfs.orig*.
+set -euo pipefail
+
+PLY_SRC=/usr/share/marvinos/plymouth
+if [[ -d "${PLY_SRC}" ]]; then
+  for dest in \
+    /usr/share/plymouth/themes/ceratopsian \
+    /usr/share/plymouth/themes/debian-theme
+  do
+    [[ -d "${dest}" ]] || continue
+    for f in logo.png debian.png frill.png glow.png; do
+      [[ -f "${PLY_SRC}/${f}" ]] || continue
+      cp -f "${PLY_SRC}/${f}" "${dest}/${f}"
+    done
+  done
+  while IFS= read -r -d '' f; do
+    cp -f "${PLY_SRC}/debian.png" "${f}" || true
+  done < <(find /usr/share/plymouth/themes -type f \( -name 'debian.png' -o -name 'debian_logo.png' \) -print0 2>/dev/null)
+fi
+if [[ -f /usr/share/pixmaps/marvinos-logo.png ]]; then
+  cp -f /usr/share/pixmaps/marvinos-logo.png /usr/share/plymouth/debian-logo.png 2>/dev/null || true
+fi
+
+real=""
+for cand in \
+  /usr/sbin/update-initramfs.orig.initramfs-tools \
+  /usr/sbin/update-initramfs.orig
+do
+  if [[ -x "${cand}" ]]; then
+    real="${cand}"
+    break
+  fi
+done
+if [[ -z "${real}" ]]; then
+  echo "marvinos: ERROR 0950 — no update-initramfs.orig*; cannot bake Plymouth into live initrd" >&2
+  exit 1
+fi
+
+echo "marvinos: 0950 rebuilding initramfs via ${real}"
+"${real}" -u
+
+# Sanity: initrd in /boot must contain MarvinOS logo, not stock debian 13.
+boot_initrd="$(ls -1 /boot/initrd.img-* 2>/dev/null | head -1 || true)"
+if [[ -n "${boot_initrd}" && -f "${boot_initrd}" ]] && command -v unmkinitramfs >/dev/null 2>&1; then
+  tmp="$(mktemp -d)"
+  unmkinitramfs "${boot_initrd}" "${tmp}" || true
+  logo="${tmp}/main/usr/share/plymouth/themes/ceratopsian/logo.png"
+  want="${PLY_SRC}/logo.png"
+  if [[ -f "${logo}" && -f "${want}" ]]; then
+    got_md5="$(md5sum "${logo}" | awk '{print $1}')"
+    want_md5="$(md5sum "${want}" | awk '{print $1}')"
+    if [[ "${got_md5}" != "${want_md5}" ]]; then
+      echo "marvinos: ERROR 0950 — initrd logo.md5 ${got_md5} != staged ${want_md5}" >&2
+      rm -rf "${tmp}"
+      exit 1
+    fi
+    echo "marvinos: 0950 initrd ceratopsian logo.png matches staged (${got_md5})"
+  elif [[ -f "${logo}" ]]; then
+    echo "marvinos: WARNING 0950 — staged ${want} missing; cannot md5-compare" >&2
+  else
+    echo "marvinos: WARNING 0950 — no ceratopsian logo.png inside initrd" >&2
+  fi
+  rm -rf "${tmp}"
+fi
+
+echo "marvinos: 0950 plymouth initramfs done"

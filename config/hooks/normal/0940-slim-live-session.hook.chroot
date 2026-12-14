@@ -1,0 +1,94 @@
+#!/bin/sh
+# Slim live/install session: no GNOME tour, no app junk, installer + disks only.
+set -e
+export DEBIAN_FRONTEND=noninteractive
+
+echo "Slimming GNOME session for MarvinOS installer image"
+
+# Drop metapackage-style junk if anything pulled it in as a recommend
+apt-get purge -y --auto-remove \
+  firefox-esr firefox \
+  gnome-games \
+  gnome-music gnome-maps gnome-weather gnome-contacts gnome-clocks \
+  gnome-characters gnome-font-viewer gnome-logs gnome-software \
+  gnome-text-editor \
+  evolution evolution-data-server \
+  libreoffice-core libreoffice-common \
+  rhythmbox totem cheese simple-scan \
+  transmission-gtk \
+  malcontent-gui \
+  gnome-tour \
+  gnome-initial-setup \
+  2>/dev/null || true
+
+apt-get autoremove -y 2>/dev/null || true
+
+# Ensure installer-facing tools present
+apt-get install -y --no-install-recommends \
+  gnome-disk-utility \
+  network-manager-gnome \
+  zenity \
+  2>/dev/null || true
+
+# Hide almost everything from the app grid; keep installer + disks (+ terminal for rescue)
+keep='calamares-install-marvinos.desktop|org.gnome.DiskUtility.desktop|org.gnome.Terminal.desktop|marvinos-finish-setup.desktop'
+for desk in /usr/share/applications/*.desktop; do
+  [ -f "$desk" ] || continue
+  base=$(basename "$desk")
+  echo "$base" | grep -Eq "$keep" && continue
+  # Skip already-hidden / mime helpers
+  grep -q '^NoDisplay=true' "$desk" 2>/dev/null && continue
+  grep -q '^Hidden=true' "$desk" 2>/dev/null && continue
+  # Only hide obvious end-user apps (keep mimeapps / settings helpers that break session)
+  case "$base" in
+    gnome-*.desktop|org.gnome.*.desktop|firefox*.desktop|libreoffice*.desktop|vim*.desktop|htop.desktop|debian-uxterm.desktop|debian-xterm.desktop|im-config.desktop|nm-connection-editor.desktop|org.freedesktop.MalcontentControl.desktop)
+      printf '\nNoDisplay=true\nHidden=true\n' >> "$desk" || true
+      ;;
+  esac
+done
+# Always show these
+for show in \
+  /usr/share/applications/calamares-install-marvinos.desktop \
+  /usr/share/applications/org.gnome.DiskUtility.desktop
+do
+  if [ -f "$show" ]; then
+    sed -i '/^NoDisplay=/d;/^Hidden=/d' "$show" || true
+  fi
+done
+
+# Kill welcome tour / initial setup autostarts
+for f in \
+  /etc/xdg/autostart/gnome-welcome-tour.desktop \
+  /etc/xdg/autostart/gnome-initial-setup-first-login.desktop \
+  /usr/share/applications/gnome-welcome-tour.desktop \
+  /usr/share/applications/gnome-initial-setup.desktop
+do
+  if [ -f "$f" ]; then
+    printf '\nHidden=true\nX-GNOME-Autostart-enabled=false\nNoDisplay=true\n' >> "$f" || true
+  fi
+done
+
+# Skel: mark initial setup done; Desktop only installer + disks (+ finish note for post-install)
+mkdir -p /etc/skel/Desktop /etc/skel/.config
+echo yes > /etc/skel/.config/gnome-initial-setup-done
+if [ -f /usr/share/applications/calamares-install-marvinos.desktop ]; then
+  install -m 0755 /usr/share/applications/calamares-install-marvinos.desktop \
+    /etc/skel/Desktop/MarvinOS-Installer.desktop
+fi
+if [ -f /usr/share/applications/org.gnome.DiskUtility.desktop ]; then
+  install -m 0755 /usr/share/applications/org.gnome.DiskUtility.desktop \
+    /etc/skel/Desktop/Disks.desktop
+fi
+
+# Compile dconf defaults (favorites = installer + disks)
+if command -v dconf >/dev/null 2>&1; then
+  mkdir -p /etc/dconf/db
+  dconf update 2>/dev/null || true
+fi
+
+# Autostart installer on graphical login (live + first boot until removed by packages module)
+if [ -f /etc/xdg/autostart/marvinos-installer.desktop ]; then
+  chmod 0644 /etc/xdg/autostart/marvinos-installer.desktop
+fi
+
+echo "Slim session ready (installer + disks; tour disabled)"

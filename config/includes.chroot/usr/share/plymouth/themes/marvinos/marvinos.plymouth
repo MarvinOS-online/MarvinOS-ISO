@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=MarvinOS
+Description=MarvinOS boot splash
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/marvinos
+ScriptFile=/usr/share/plymouth/themes/marvinos/marvinos.script

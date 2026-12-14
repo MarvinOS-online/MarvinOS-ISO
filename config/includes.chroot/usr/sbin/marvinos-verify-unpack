@@ -1,0 +1,98 @@
+#!/bin/bash
+# After Calamares unpackfs: ensure dpkg database was copied intact.
+# We have seen installs where file *names* under /var/lib/dpkg/info exist but
+# every file (including status) is 0 bytes — apt/grub then fail and ESP stays
+# empty while the finished page can still OCR as "complete".
+set -euo pipefail
+
+log() { echo "marvinos-verify-unpack: $*" >&2; }
+
+find_root() {
+  local d
+  d="$(mount | grep proc | grep calamares | awk '{print $3}' | sed -e 's#/proc##g' | head -1 || true)"
+  if [[ -n "$d" && -d "$d/etc" && -d "$d/var/lib/dpkg" ]]; then
+    echo "$d"
+    return 0
+  fi
+  for d in /tmp/calamares-root-* /var/tmp/calamares-root-* /tmp/calamares-*; do
+    if [[ -d "$d/etc" && -d "$d/var/lib/dpkg" ]]; then
+      echo "$d"
+      return 0
+    fi
+  done
+  while read -r d; do
+    if [[ -d "$d/etc" && -d "$d/var/lib/dpkg" ]]; then
+      echo "$d"
+      return 0
+    fi
+  done < <(findmnt -nlo TARGET -t btrfs,ext4 2>/dev/null | grep -E '^/(tmp|var/tmp)/' || true)
+  return 1
+}
+
+ROOT="$(find_root || true)"
+if [[ -z "${ROOT}" ]]; then
+  log "FATAL — no calamares root mount found"
+  exit 1
+fi
+
+STATUS="${ROOT}/var/lib/dpkg/status"
+sz=0
+[[ -f "${STATUS}" ]] && sz="$(stat -c%s "${STATUS}" 2>/dev/null || echo 0)"
+log "root=${ROOT} dpkg/status size=${sz}"
+
+SQ="${MARVINOS_SQUASHFS:-/run/live/medium/live/filesystem.squashfs}"
+resync_dpkg() {
+  [[ -f "${SQ}" ]] || {
+    log "FATAL — squashfs missing at ${SQ}"
+    return 1
+  }
+  local mnt
+  mnt="$(mktemp -d /tmp/marvinos-sq-XXXXXX)"
+  if ! mount -o loop,ro "${SQ}" "${mnt}"; then
+    rmdir "${mnt}"
+    log "FATAL — cannot mount squashfs"
+    return 1
+  fi
+  log "re-syncing /var/lib/dpkg (+ apt lists) from squashfs"
+  rsync -a --delete "${mnt}/var/lib/dpkg/" "${ROOT}/var/lib/dpkg/"
+  if [[ -d "${mnt}/var/lib/apt" ]]; then
+    mkdir -p "${ROOT}/var/lib/apt"
+    rsync -a "${mnt}/var/lib/apt/" "${ROOT}/var/lib/apt/" || true
+  fi
+  umount "${mnt}" || true
+  rmdir "${mnt}" || true
+  sz="$(stat -c%s "${STATUS}" 2>/dev/null || echo 0)"
+  log "after resync dpkg/status size=${sz}"
+}
+
+# Empty or tiny status → force resync from the install medium squashfs.
+if [[ "${sz}" -lt 10000 ]]; then
+  log "WARN — dpkg/status too small; attempting squashfs resync"
+  resync_dpkg || exit 1
+fi
+
+sz="$(stat -c%s "${STATUS}" 2>/dev/null || echo 0)"
+if [[ "${sz}" -lt 10000 ]]; then
+  log "FATAL — dpkg/status still ${sz} bytes after resync"
+  exit 1
+fi
+
+# Spot-check: at least one .list under info must be non-empty.
+nonzero="$(find "${ROOT}/var/lib/dpkg/info" -type f -name '*.list' ! -size 0 2>/dev/null | head -1 || true)"
+if [[ -z "${nonzero}" ]]; then
+  log "WARN — all dpkg info *.list empty; resync again"
+  resync_dpkg || exit 1
+  nonzero="$(find "${ROOT}/var/lib/dpkg/info" -type f -name '*.list' ! -size 0 2>/dev/null | head -1 || true)"
+fi
+if [[ -z "${nonzero}" ]]; then
+  log "FATAL — dpkg info still empty after resync"
+  exit 1
+fi
+
+if ! chroot "${ROOT}" test -x /usr/sbin/grub-install; then
+  log "FATAL — grub-install missing in target after unpack"
+  exit 1
+fi
+
+log "OK — dpkg database present (status ${sz} bytes), grub-install present"
+exit 0

@@ -1,0 +1,74 @@
+#!/bin/bash
+# Drop-in for /usr/sbin/update-initramfs on the live/installer image.
+# live-tools' live-update-initramfs no-ops when /proc/cmdline has boot=live
+# (Calamares bind-mounts host /proc into the target chroot), which left an
+# empty cryptroot/crypttab and BusyBox on first boot. This wrapper:
+#   - no-ops on the plain live session (no LUKS crypttab)
+#   - in a Calamares target with LUKS crypttab: force initramfs options, then
+#     call the real initramfs-tools binary.
+set +e
+REAL=/usr/sbin/update-initramfs.orig.initramfs-tools
+if [[ ! -x "$REAL" ]]; then
+  REAL=/usr/sbin/update-initramfs.orig
+fi
+
+has_luks_crypttab() {
+  [[ -f /etc/crypttab ]] || return 1
+  awk '!/^[[:space:]]*#/ && NF>=2 && $0 ~ /[Uu][Uu][Ii][Dd]=|\/dev\// { found=1 } END { exit !found }' /etc/crypttab
+}
+
+fix_crypttab_options() {
+  python3 - <<'PY'
+from pathlib import Path
+path = Path("/etc/crypttab")
+if not path.is_file():
+    raise SystemExit(0)
+text = path.read_text()
+out = []
+changed = 0
+for line in text.splitlines(keepends=True):
+    raw = line
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#"):
+        out.append(raw)
+        continue
+    parts = stripped.split()
+    if len(parts) < 3:
+        out.append(raw)
+        continue
+    opts = parts[3] if len(parts) >= 4 else ""
+    opt_list = [o for o in opts.split(",") if o]
+    for need in ("luks", "initramfs", "discard"):
+        if need not in opt_list:
+            if need == "luks":
+                opt_list.insert(0, need)
+            else:
+                opt_list.append(need)
+            changed += 1
+    name, dev, key = parts[0], parts[1], parts[2]
+    out.append(f"{name} {dev} {key} {','.join(opt_list)}\n")
+path.write_text("".join(out))
+print(f"marvinos-update-initramfs: crypttab tweaks={changed}", flush=True)
+PY
+}
+
+mkdir -p /var/log/marvinos 2>/dev/null || true
+{
+  echo "==== $(date -Is) argv=($*) pwd=$PWD"
+  echo "cmdline=$(tr -d '\0' </proc/cmdline 2>/dev/null | head -c 160)"
+  echo "crypttab exists=$([[ -f /etc/crypttab ]] && echo yes || echo no)"
+} >>/var/log/marvinos/update-initramfs-wrapper.log 2>/dev/null || true
+
+if has_luks_crypttab; then
+  fix_crypttab_options >>/var/log/marvinos/update-initramfs-wrapper.log 2>&1 || true
+  if [[ -x "$REAL" ]]; then
+    echo "exec $REAL $*" >>/var/log/marvinos/update-initramfs-wrapper.log 2>/dev/null || true
+    exec "$REAL" "$@"
+  fi
+  echo "ERROR: no real update-initramfs at $REAL" >>/var/log/marvinos/update-initramfs-wrapper.log 2>/dev/null || true
+  exit 1
+fi
+
+# Live session / no LUKS target: behave like live-tools (no-op success).
+echo "live no-op" >>/var/log/marvinos/update-initramfs-wrapper.log 2>/dev/null || true
+exit 0

@@ -1,0 +1,4 @@
+# MarvinOS: plain /boot + passphrase unlock (no luksbootkeyfile).
+# Do NOT set KEYFILE_PATTERN — that path is for embedding /crypto_keyfile.bin
+# and is unused with an unencrypted /boot.
+CRYPTSETUP=y

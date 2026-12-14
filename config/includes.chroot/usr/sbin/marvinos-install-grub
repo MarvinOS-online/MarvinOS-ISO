@@ -1,0 +1,127 @@
+#!/bin/bash
+# Explicit grub-install into the target ESP. Calamares' bootloader module has
+# been observed to exit the install sequence without writing EFI binaries
+# (empty ESP, /boot/grub only unicode.pf2). This job is FATAL if the ESP is
+# still empty afterward.
+set -euo pipefail
+
+log() { echo "marvinos-install-grub: $*" >&2; }
+
+find_root() {
+  local d
+  # Debian helper method first — matches bootloader-config CHROOT resolution
+  d="$(mount | grep proc | grep calamares | awk '{print $3}' | sed -e 's#/proc##g' | head -1 || true)"
+  if [[ -n "$d" && -d "$d/etc" && -d "$d/usr/sbin" ]]; then
+    echo "$d"
+    return 0
+  fi
+  for d in /tmp/calamares-root-* /var/tmp/calamares-root-*; do
+    if [[ -d "$d/etc" && -d "$d/usr/sbin" ]]; then
+      echo "$d"
+      return 0
+    fi
+  done
+  while read -r d; do
+    if [[ -d "$d/etc" && -d "$d/usr/sbin" ]]; then
+      echo "$d"
+      return 0
+    fi
+  done < <(find /tmp /var/tmp /run -maxdepth 2 -type d -name 'calamares-root-*' 2>/dev/null || true)
+  while read -r d; do
+    if [[ -f "$d/etc/os-release" && -d "$d/usr/sbin" ]]; then
+      echo "$d"
+      return 0
+    fi
+  done < <(findmnt -nlo TARGET -t btrfs,ext4 2>/dev/null | grep -E '^/(tmp|var/tmp)/' || true)
+  return 1
+}
+
+ROOT="$(find_root || true)"
+if [[ -z "${ROOT}" ]]; then
+  log "FATAL — no calamares root"
+  exit 1
+fi
+
+if [[ ! -d /sys/firmware/efi/efivars ]]; then
+  log "BIOS system — installing grub-pc"
+  chroot "${ROOT}" grub-install || {
+    log "FATAL — grub-install (BIOS) failed"
+    exit 1
+  }
+  chroot "${ROOT}" update-grub || true
+  exit 0
+fi
+
+EFI=""
+for d in "${ROOT}/boot/efi" "${ROOT}/efi"; do
+  if [[ -d "$d" ]] && findmnt -n "$d" >/dev/null 2>&1 || [[ -d "$d/EFI" || -d "$d" ]]; then
+    # Prefer a mounted ESP (vfat)
+    if findmnt -n -T "$d" 2>/dev/null | grep -qi vfat || [[ -d "$d" ]]; then
+      EFI="$d"
+      break
+    fi
+  fi
+done
+# If /boot/efi exists as directory use it (Calamares mounts ESP there)
+[[ -d "${ROOT}/boot/efi" ]] && EFI="${ROOT}/boot/efi"
+
+if [[ -z "${EFI}" ]]; then
+  log "FATAL — no ESP mount at ${ROOT}/boot/efi"
+  exit 1
+fi
+
+mkdir -p "${EFI}"
+log "grub-install → efi-directory=${EFI#${ROOT}} bootloader-id=MarvinOS"
+if ! chroot "${ROOT}" grub-install \
+  --target=x86_64-efi \
+  --efi-directory=/boot/efi \
+  --bootloader-id=MarvinOS \
+  --recheck \
+  --no-nvram; then
+  log "FATAL — grub-install failed"
+  exit 1
+fi
+
+chroot "${ROOT}" update-grub || log "WARN — update-grub failed"
+
+# Fallback path for OVMF "Hard Disk" boot entry
+mkdir -p "${EFI}/EFI/BOOT"
+if [[ -f "${EFI}/EFI/MarvinOS/shimx64.efi" ]]; then
+  cp -a "${EFI}/EFI/MarvinOS/shimx64.efi" "${EFI}/EFI/BOOT/BOOTX64.EFI"
+  cp -a "${EFI}/EFI/MarvinOS/grubx64.efi" "${EFI}/EFI/BOOT/grubx64.efi" 2>/dev/null || true
+  cp -a "${EFI}/EFI/MarvinOS/mmx64.efi" "${EFI}/EFI/BOOT/" 2>/dev/null || true
+elif [[ -f "${EFI}/EFI/MarvinOS/grubx64.efi" ]]; then
+  cp -a "${EFI}/EFI/MarvinOS/grubx64.efi" "${EFI}/EFI/BOOT/BOOTX64.EFI"
+fi
+
+if ! find "${EFI}" -type f \( -iname 'bootx64.efi' -o -iname 'grubx64.efi' -o -iname 'shimx64.efi' \) 2>/dev/null | grep -q .; then
+  log "FATAL — ESP still empty after grub-install"
+  find "${EFI}" -maxdepth 3 -type f 2>/dev/null | head -20 >&2 || true
+  exit 1
+fi
+
+
+# Rewrite EFI stub so OVMF Hard Disk boots without dropping to grub>.
+# Debian's 3-line search.fs_uuid stub often fails before modules load.
+BOOT_UUID="$(chroot "${ROOT}" grub-probe -t fs_uuid /boot 2>/dev/null || true)"
+if [[ -z "${BOOT_UUID}" ]]; then
+  BOOT_UUID="$(findmnt -n -o UUID "${ROOT}/boot" 2>/dev/null || true)"
+fi
+if [[ -n "${BOOT_UUID}" ]]; then
+  for stubdir in "${EFI}/EFI/MarvinOS" "${EFI}/EFI/BOOT"; do
+    mkdir -p "${stubdir}"
+    cat > "${stubdir}/grub.cfg" <<STUB
+insmod part_gpt
+insmod ext2
+insmod search_fs_uuid
+search --no-floppy --fs-uuid --set=root ${BOOT_UUID}
+set prefix=(\$root)/grub
+configfile \$prefix/grub.cfg
+STUB
+  done
+  log "wrote EFI grub.cfg stubs (boot UUID ${BOOT_UUID})"
+fi
+
+log "OK — ESP populated:"
+find "${EFI}" -type f 2>/dev/null | head -20 | while read -r f; do log "  $f"; done
+exit 0

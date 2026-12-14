@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE wallpapers SYSTEM "gnome-wp-list.dtd">
+<wallpapers>
+  <wallpaper deleted="false">
+    <name>MarvinOS</name>
+    <filename>/usr/share/backgrounds/marvinos/marvinos-default.png</filename>
+    <options>zoom</options>
+  </wallpaper>
+  <wallpaper deleted="false">
+    <name>FNOME</name>
+    <filename>/usr/share/backgrounds/marvinos/marvinos-default.png</filename>
+    <options>zoom</options>
+  </wallpaper>
+</wallpapers>

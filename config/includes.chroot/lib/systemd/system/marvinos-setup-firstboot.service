@@ -1,0 +1,33 @@
+[Unit]
+Description=MarvinOS AIFS automatic post-install setup (driver → models → login reboot)
+Documentation=file:///etc/skel/Desktop/Finish-MarvinOS-Setup.txt
+# Hold the graphical login (GDM) through:
+#   first reboot  — NVIDIA/CUDA driver install
+#   second reboot — finish setup + download models
+# Login is released on the third reboot (setup-completed marker).
+# Opt out: marvinos.skip_auto_setup=1 or /var/lib/marvinos/skip-auto-setup
+DefaultDependencies=no
+# Do not block on network-online (offline installs must start setup promptly).
+# Prefer-local plant covers models/drivers; network remains best-effort later.
+After=local-fs.target systemd-user-sessions.service
+Before=display-manager.service gdm.service gdm3.service
+# Run whenever setup is not finished yet (covers first + second reboot).
+ConditionPathExists=!/var/lib/marvinos/setup-completed
+ConditionPathExists=!/var/lib/marvinos/skip-auto-setup
+ConditionKernelCommandLine=!boot=live
+ConditionKernelCommandLine=!marvinos.skip_auto_setup=1
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Driver download + DKMS + model pulls can take a long time.
+TimeoutStartSec=2h
+# Prefer a clean stop over hard kill mid-apt/NVIDIA install.
+TimeoutStopSec=2min
+KillMode=mixed
+SendSIGKILL=no
+ExecStart=/usr/sbin/marvinos-auto-setup
+
+[Install]
+WantedBy=graphical.target
+WantedBy=multi-user.target

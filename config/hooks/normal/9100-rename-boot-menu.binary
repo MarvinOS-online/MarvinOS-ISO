@@ -1,0 +1,14 @@
+#!/bin/sh
+# Relabel GRUB boot entries (syslinux uses config/bootloaders templates).
+# live-build hardcodes "Live system …" into grub.cfg; rename to Installer.
+set -e
+
+for f in boot/grub/grub.cfg isolinux/live.cfg isolinux/menu.cfg; do
+  [ -f "$f" ] || continue
+  sed -i \
+    -e 's/Live system/MarvinOS Installer/g' \
+    -e 's/^menu title Boot menu$/menu title MarvinOS Installer/' \
+    "$f"
+done
+
+echo "Boot menu labels set to MarvinOS Installer"

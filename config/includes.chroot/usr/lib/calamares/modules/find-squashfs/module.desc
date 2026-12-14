@@ -1,0 +1,6 @@
+---
+type: job
+name: find-squashfs
+interface: python
+script: main.py
+noconfig: true

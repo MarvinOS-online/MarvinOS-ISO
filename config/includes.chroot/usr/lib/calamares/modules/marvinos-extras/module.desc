@@ -1,0 +1,6 @@
+---
+type: job
+name: marvinos-extras
+interface: python
+script: main.py
+noconfig: true

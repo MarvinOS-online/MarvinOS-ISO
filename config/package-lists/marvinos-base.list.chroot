@@ -1,0 +1,14 @@
+# MarvinOS core tools
+live-boot
+live-config
+live-config-systemd
+user-setup
+sudo
+openssh-server
+network-manager
+curl
+wget
+ca-certificates
+initramfs-tools
+busybox
+firmware-linux-free

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=MarvinOS Setup Reminder
+Comment=Offer to finish MarvinOS AIFS setup on first login
+Exec=marvinos-finish-setup --prompt
+Icon=marvinos-logo
+Terminal=false
+Categories=System;
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=8
+OnlyShowIn=GNOME;Unity;X-Cinnamon;
+NoDisplay=true

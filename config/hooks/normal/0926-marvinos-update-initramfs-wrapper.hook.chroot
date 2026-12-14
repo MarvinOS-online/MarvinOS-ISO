@@ -1,0 +1,18 @@
+#!/bin/bash
+# Point update-initramfs at marvinos-update-initramfs (from includes.chroot).
+# live-tools' wrapper no-ops under boot=live (Calamares bind-mounts host /proc),
+# which left an empty cryptroot/crypttab. Our wrapper runs the real binary when
+# /etc/crypttab has a LUKS line (Calamares target chroot).
+set -e
+if [[ ! -x /usr/sbin/marvinos-update-initramfs ]]; then
+  echo "marvinos: ERROR missing /usr/sbin/marvinos-update-initramfs" >&2
+  exit 1
+fi
+if [[ -x /usr/sbin/update-initramfs.orig.initramfs-tools ]] || [[ -x /usr/sbin/update-initramfs.orig ]]; then
+  rm -f /usr/sbin/update-initramfs
+  ln -sfn marvinos-update-initramfs /usr/sbin/update-initramfs
+  echo "marvinos: update-initramfs -> marvinos-update-initramfs"
+else
+  echo "marvinos: WARNING no update-initramfs.orig*; leaving update-initramfs alone" >&2
+fi
+ls -la /usr/sbin/update-initramfs /usr/sbin/marvinos-update-initramfs /usr/sbin/update-initramfs.orig* 2>&1 || true

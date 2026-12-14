@@ -1,0 +1,24 @@
+---
+description: Play Mr. Roboto only for user handoff or hard stop needing help
+alwaysApply: true
+---
+
+# Mr. Roboto — only two cases
+
+```bash
+mpv --no-terminal --force-window=no "/home/john/Music/MP3 - all/Styx - Mr. Roboto.mp3"
+```
+
+Play **only** when:
+
+1. **Ready for the user to test** — clean e2e you just verified; human can run the
+   same path without a known blocker.
+2. **Hard stop — need the user’s help** — a technical problem you cannot fix from
+   this repo / automation. Then **stop working**: do not keep driving scripts,
+   QMP, or rebuilds. Explain the blocker and wait.
+
+Do **not** play Roboto while you are still iterating, recovering, or “stuck but
+still trying.” If you can continue, continue silently (brief status updates OK).
+
+Setup-program defects: append to `../fitlab-core-main/AGENTS.md`; play Roboto
+only if you must stop and wait on the user or the other agent’s reply.

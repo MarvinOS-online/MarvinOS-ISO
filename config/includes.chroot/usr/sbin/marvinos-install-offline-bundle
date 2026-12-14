@@ -1,0 +1,400 @@
+#!/bin/bash
+# Copy offline NVIDIA / Ollama / Piper assets from the live ISO into the
+# installed root. Invoked by Calamares shellprocess (dontChroot:true):
+#   /bin/bash /usr/sbin/marvinos-install-offline-bundle
+# Do NOT put ${ROOT} in the Calamares command line — undefined ROOT makes
+# Calamares silently skip the whole job (see shellprocess_marvinos-apply-extras).
+#
+# Also safe on a booted system with the installer medium still attached:
+#   marvinos-install-offline-bundle /
+set +e
+set -u
+set -o pipefail
+
+mkdir -p /var/log/marvinos /tmp
+HOST_TRACE=/var/log/marvinos/offline-bundle-host.log
+{
+  echo "==== $(date -Is) argv=($*) envROOT=${ROOT:-<unset>} MARVINOS_TARGET_ROOT=${MARVINOS_TARGET_ROOT:-<unset>} pwd=$PWD"
+  echo "cmdline=$(tr -d '\0' </proc/cmdline 2>/dev/null | head -c 160)"
+} >>"${HOST_TRACE}" 2>/dev/null || true
+
+resolve_root() {
+  local cand
+  for cand in "${1:-}" "${ROOT:-}" "${MARVINOS_TARGET_ROOT:-}"; do
+    cand="${cand//\'/}"
+    cand="${cand//\"/}"
+    if [[ -n "${cand}" && -d "${cand}/etc" && -d "${cand}/usr" ]]; then
+      echo "${cand}"
+      return 0
+    fi
+  done
+  while read -r cand; do
+    if [[ -d "${cand}/etc" && -d "${cand}/usr" ]]; then
+      echo "${cand}"
+      return 0
+    fi
+  done < <(find /tmp /var/tmp -maxdepth 1 -type d -name 'calamares-root-*' 2>/dev/null || true)
+  for cand in /tmp/calamares-root-* /var/tmp/calamares-root-* /tmp/calamares-*/root; do
+    if [[ -d "${cand}/etc" && -d "${cand}/usr" ]]; then
+      echo "${cand}"
+      return 0
+    fi
+  done
+  while read -r mp; do
+    if [[ -f "${mp}/etc/os-release" && -d "${mp}/usr/sbin" ]]; then
+      echo "${mp}"
+      return 0
+    fi
+  done < <(findmnt -nlo TARGET -t btrfs,ext4 2>/dev/null | grep -E '^/(tmp|var/tmp)/' || true)
+  # Booted installed system only (never treat the live overlay as target).
+  if grep -qs 'boot=live' /proc/cmdline 2>/dev/null \
+    || [[ -d /lib/live/mount ]] || [[ -d /run/live ]]; then
+    return 1
+  fi
+  if [[ -f /etc/debian_version && -d /usr/sbin ]]; then
+    echo "/"
+    return 0
+  fi
+  return 1
+}
+
+# Calamares sometimes leaves ROOT unset; never plant into the live overlay.
+# Prefer explicit calamares-root even when argv is "/" on a live session.
+TARGET_ROOT="$(resolve_root "${1:-}" || true)"
+if [[ -n "${TARGET_ROOT}" && "${TARGET_ROOT}" == "/" ]] \
+  && { grep -qs 'boot=live' /proc/cmdline 2>/dev/null || [[ -d /lib/live/mount ]] || [[ -d /run/live ]]; }; then
+  echo "WARN: refusing TARGET_ROOT=/ on live medium; rediscovering calamares-root-*" >>"${HOST_TRACE}" 2>/dev/null || true
+  TARGET_ROOT="$(resolve_root "" || true)"
+fi
+if [[ -z "${TARGET_ROOT}" || ! -d "${TARGET_ROOT}/etc" ]]; then
+  echo "ERROR: no target ROOT (argv=$*); Calamares plant cannot run" >>"${HOST_TRACE}" 2>/dev/null || true
+  echo "usage: $0 [/path/to/install/root]  (or rely on calamares-root-* discovery)" >&2
+  # Fail on live so Calamares surfaces the miss; soft on installed.
+  if grep -qs 'boot=live' /proc/cmdline 2>/dev/null || [[ -d /lib/live/mount ]] || [[ -d /run/live ]]; then
+    exit 1
+  fi
+  exit 0
+fi
+if [[ "${TARGET_ROOT}" == "/" ]] \
+  && { grep -qs 'boot=live' /proc/cmdline 2>/dev/null || [[ -d /lib/live/mount ]] || [[ -d /run/live ]]; }; then
+  echo "ERROR: still on live with TARGET_ROOT=/ — abort plant" >>"${HOST_TRACE}" 2>/dev/null || true
+  exit 1
+fi
+
+LOG_DIR="${TARGET_ROOT}/var/log/marvinos"
+mkdir -p "${LOG_DIR}"
+LOG="${LOG_DIR}/offline-bundle.log"
+
+log() {
+  local line="[$(date -Is)] [marvinos-offline] $*"
+  printf '%s\n' "${line}" | tee -a "${LOG}" | tee -a "${HOST_TRACE}" >/dev/null
+  printf '%s\n' "${line}" >&2
+}
+
+log "target ROOT=${TARGET_ROOT}"
+
+MOUNTED_BY_US=""
+cleanup() {
+  if [[ -n "${MOUNTED_BY_US}" ]]; then
+    umount "${MOUNTED_BY_US}" 2>/dev/null || true
+    rmdir "${MOUNTED_BY_US}" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
+
+# Resolve ollama uid/gid from the *target* passwd (Calamares runs on live).
+ollama_ids() {
+  local passwd="${TARGET_ROOT}/etc/passwd"
+  if [[ -f "${passwd}" ]] && grep -q '^ollama:' "${passwd}"; then
+    grep '^ollama:' "${passwd}" | awk -F: '{print $3 " " $4}'
+    return 0
+  fi
+  if id -u ollama >/dev/null 2>&1; then
+    echo "$(id -u ollama) $(id -g ollama)"
+    return 0
+  fi
+  echo "999 999"
+}
+
+# Match ownership/mode that ollama pull uses: ollama:ollama, dirs 755, files 644.
+fix_ollama_models_tree() {
+  local models_dir="$1"
+  [[ -d "${models_dir}" ]] || return 0
+  local ids uid gid
+  ids="$(ollama_ids)"
+  uid="${ids%% *}"
+  gid="${ids##* }"
+  chown -R "${uid}:${gid}" "${models_dir}" 2>/dev/null \
+    || chroot "${TARGET_ROOT}" chown -R ollama:ollama /var/lib/marvinos/ollama 2>/dev/null \
+    || true
+  find "${models_dir}" -type d -exec chmod 755 {} + 2>/dev/null || true
+  find "${models_dir}" -type f -exec chmod 644 {} + 2>/dev/null || true
+  mkdir -p "${TARGET_ROOT}/var/lib/marvinos/ollama"
+  chown "${uid}:${gid}" "${TARGET_ROOT}/var/lib/marvinos/ollama" 2>/dev/null || true
+  chmod 755 "${TARGET_ROOT}/var/lib/marvinos/ollama" 2>/dev/null || true
+}
+
+try_mount_optical() {
+  local mnt dev
+  mnt="$(mktemp -d /tmp/marvinos-offline-mnt.XXXXXX)"
+  for dev in /dev/sr0 /dev/sr1 /dev/cdrom /dev/dvd; do
+    [[ -b "${dev}" ]] || continue
+    if mount -o ro "${dev}" "${mnt}" 2>/dev/null; then
+      if [[ -d "${mnt}/marvinos-offline" ]]; then
+        MOUNTED_BY_US="${mnt}"
+        echo "${mnt}/marvinos-offline"
+        return 0
+      fi
+      umount "${mnt}" 2>/dev/null || true
+    fi
+  done
+  while read -r mp; do
+    [[ -z "${mp}" ]] && continue
+    if [[ -d "${mp}/marvinos-offline" ]]; then
+      rmdir "${mnt}" 2>/dev/null || true
+      echo "${mp}/marvinos-offline"
+      return 0
+    fi
+  done < <(findmnt -n -t iso9660,udf -o TARGET 2>/dev/null || true)
+  rmdir "${mnt}" 2>/dev/null || true
+  return 1
+}
+
+bundle_ok() {
+  local d="$1"
+  [[ -d "${d}/nvidia" || -d "${d}/ollama" || -d "${d}/piper" \
+    || -d "${d}/pip-wheels" || -d "${d}/qdrant" || -d "${d}/vision" || -d "${d}/whisper" ]]
+}
+
+find_bundle() {
+  local d found
+  if [[ -n "${MARVINOS_OFFLINE_BUNDLE:-}" && -d "${MARVINOS_OFFLINE_BUNDLE}" ]]; then
+    echo "${MARVINOS_OFFLINE_BUNDLE}"
+    return 0
+  fi
+  for d in \
+    /run/live/medium/marvinos-offline \
+    /lib/live/mount/medium/marvinos-offline \
+    /lib/live/mount/findiso/marvinos-offline \
+    /lib/live/mount/persistence/marvinos-offline \
+    /cdrom/marvinos-offline \
+    /media/cdrom/marvinos-offline \
+    /media/cdrom0/marvinos-offline \
+    /usr/share/marvinos/offline
+  do
+    if bundle_ok "${d}"; then
+      echo "${d}"
+      return 0
+    fi
+  done
+  # Nested search (live + any mounted ISO)
+  found="$(find /run/live /lib/live/mount /cdrom /media /mnt -maxdepth 5 -type d -name marvinos-offline 2>/dev/null | head -1 || true)"
+  if [[ -n "${found}" ]] && bundle_ok "${found}"; then
+    echo "${found}"
+    return 0
+  fi
+  try_mount_optical
+}
+
+models_ready() {
+  local dir="${TARGET_ROOT}/var/lib/marvinos/ollama/models"
+  [[ -d "${dir}/blobs" ]] || return 1
+  find "${dir}/blobs" -type f -size +100M 2>/dev/null | head -1 | grep -q .
+}
+
+BUNDLE="$(find_bundle || true)"
+if [[ -z "${BUNDLE}" ]]; then
+  if models_ready; then
+    log "no live offline bundle found, but models already present under target — fixing ownership"
+    fix_ollama_models_tree "${TARGET_ROOT}/var/lib/marvinos/ollama/models"
+    exit 0
+  fi
+  log "ERROR: no offline bundle found on the live medium and target models are missing"
+  log "searched live paths + optical; setup would fall back to ollama pull"
+  findmnt -t iso9660,udf >>"${HOST_TRACE}" 2>/dev/null || true
+  ls -la /dev/sr* /run/live /lib/live/mount 2>>"${HOST_TRACE}" || true
+  if grep -qs 'boot=live' /proc/cmdline 2>/dev/null || [[ -d /lib/live/mount ]] || [[ -d /run/live ]]; then
+    exit 1
+  fi
+  exit 0
+fi
+
+log "using bundle at ${BUNDLE}"
+COMPONENTS=()
+
+# NVIDIA .run → cache used by ensure-nvidia-driver.sh
+if [[ -d "${BUNDLE}/nvidia" ]]; then
+  mkdir -p "${TARGET_ROOT}/var/cache/marvinos/nvidia"
+  shopt -s nullglob
+  for f in "${BUNDLE}/nvidia/"NVIDIA-Linux-*.run "${BUNDLE}/nvidia/LICENSE"; do
+    [[ -e "${f}" ]] || continue
+    cp -a "${f}" "${TARGET_ROOT}/var/cache/marvinos/nvidia/"
+    log "staged $(basename "${f}")"
+  done
+  if [[ -d "${BUNDLE}/nvidia/debs" ]]; then
+    mkdir -p "${TARGET_ROOT}/var/cache/marvinos/nvidia/debs"
+    cp -a "${BUNDLE}/nvidia/debs/." "${TARGET_ROOT}/var/cache/marvinos/nvidia/debs/" 2>/dev/null || true
+  fi
+  shopt -u nullglob
+fi
+
+# Ollama models → path Ollama/setup use (OLLAMA_MODELS)
+if [[ -d "${BUNDLE}/ollama/models" ]]; then
+  dest="${TARGET_ROOT}/var/lib/marvinos/ollama/models"
+  mkdir -p "${dest}"
+  log "copying Ollama models → ${dest#"${TARGET_ROOT}"} (large)…"
+  if command -v rsync >/dev/null 2>&1; then
+    rsync -a --info=progress2 "${BUNDLE}/ollama/models/" "${dest}/"
+  else
+    cp -a "${BUNDLE}/ollama/models/." "${dest}/"
+  fi
+  if [[ -f "${BUNDLE}/ollama/expected-models.txt" ]]; then
+    cp -a "${BUNDLE}/ollama/expected-models.txt" \
+      "${TARGET_ROOT}/var/lib/marvinos/ollama/expected-models.txt"
+  fi
+  # DATA_ROOT mirror (AIFS may use either casing)
+  for data_dest in \
+    "${TARGET_ROOT}/opt/MarvinOS_Data/ollama/models" \
+    "${TARGET_ROOT}/opt/marvinos_data/ollama/models"
+  do
+    mkdir -p "${data_dest}"
+    if [[ ! -d "${data_dest}/blobs" ]] || [[ -z "$(ls -A "${data_dest}/blobs" 2>/dev/null || true)" ]]; then
+      log "mirroring models → ${data_dest#"${TARGET_ROOT}"}"
+      if command -v rsync >/dev/null 2>&1; then
+        rsync -a "${dest}/" "${data_dest}/"
+      else
+        cp -a "${dest}/." "${data_dest}/"
+      fi
+    fi
+  done
+  fix_ollama_models_tree "${dest}"
+  if grep -q '^marvinos:' "${TARGET_ROOT}/etc/passwd" 2>/dev/null; then
+    chroot "${TARGET_ROOT}" chown -R marvinos:marvinos /opt/MarvinOS_Data/ollama 2>/dev/null || true
+    chroot "${TARGET_ROOT}" chown -R marvinos:marvinos /opt/marvinos_data/ollama 2>/dev/null || true
+  fi
+  log "ollama models ready ($(du -sh "${dest}" 2>/dev/null | awk '{print $1}'))"
+  if ! models_ready; then
+    log "ERROR: copy finished but no large blobs under ${dest#"${TARGET_ROOT}"}"
+    exit 1
+  fi
+else
+  log "WARNING: bundle has no ollama/models directory"
+fi
+
+# Piper voices
+if [[ -d "${BUNDLE}/piper" ]]; then
+  for dest in \
+    "${TARGET_ROOT}/opt/MarvinOS_Data/openedai-speech" \
+    "${TARGET_ROOT}/opt/marvinos_data/openedai-speech"
+  do
+    mkdir -p "${dest}"
+    cp -a "${BUNDLE}/piper/." "${dest}/"
+  done
+  if grep -q '^marvinos:' "${TARGET_ROOT}/etc/passwd" 2>/dev/null; then
+    chroot "${TARGET_ROOT}" chown -R marvinos:marvinos /opt/MarvinOS_Data/openedai-speech 2>/dev/null || true
+    chroot "${TARGET_ROOT}" chown -R marvinos:marvinos /opt/marvinos_data/openedai-speech 2>/dev/null || true
+  fi
+  log "piper voices ready"
+  COMPONENTS+=("piper")
+fi
+
+# --- AIFS offline search roots (offline-bundle-paths.sh) ---
+# Plant a full copy under /var/cache/marvinos/offline and /usr/share/marvinos/offline
+# so prefer-local finds ollama/qdrant/pip-wheels/vision/whisper/nvidia/debs/licenses.
+plant_offline_root() {
+  local dest="$1"
+  mkdir -p "${dest}"
+  for sub in ollama qdrant pip-wheels vision whisper nvidia licenses piper; do
+    if [[ -d "${BUNDLE}/${sub}" ]]; then
+      mkdir -p "${dest}/${sub}"
+      if command -v rsync >/dev/null 2>&1; then
+        rsync -a "${BUNDLE}/${sub}/" "${dest}/${sub}/"
+      else
+        cp -a "${BUNDLE}/${sub}/." "${dest}/${sub}/"
+      fi
+    fi
+  done
+  log "offline root planted → ${dest#"${TARGET_ROOT}"}"
+}
+
+plant_offline_root "${TARGET_ROOT}/var/cache/marvinos/offline"
+plant_offline_root "${TARGET_ROOT}/usr/share/marvinos/offline"
+mkdir -p "${TARGET_ROOT}/opt/MarvinOS_Data/offline"
+plant_offline_root "${TARGET_ROOT}/opt/MarvinOS_Data/offline"
+
+# Ollama binary also at well-known path if present
+if [[ -x "${BUNDLE}/ollama/bin/ollama" ]]; then
+  COMPONENTS+=("ollama-bin")
+elif [[ -f "${BUNDLE}/ollama/ollama" || -f "${BUNDLE}/ollama/ollama-linux-amd64.tgz" ]]; then
+  COMPONENTS+=("ollama-bin")
+fi
+[[ -d "${BUNDLE}/ollama/models" ]] && COMPONENTS+=("ollama-models")
+[[ -x "${BUNDLE}/qdrant/qdrant" || -f "${BUNDLE}/qdrant/qdrant-x86_64-unknown-linux-musl.tar.gz" ]] && COMPONENTS+=("qdrant")
+[[ -d "${BUNDLE}/pip-wheels" ]] && COMPONENTS+=("pip-wheels")
+[[ -d "${BUNDLE}/nvidia" ]] && COMPONENTS+=("nvidia")
+
+# Vision → DATA_ROOT/models/vision (and offline root already has vision/)
+if [[ -d "${BUNDLE}/vision" ]]; then
+  for dest in \
+    "${TARGET_ROOT}/opt/MarvinOS_Data/models/vision" \
+    "${TARGET_ROOT}/opt/marvinos_data/models/vision"
+  do
+    mkdir -p "${dest}"
+    cp -a "${BUNDLE}/vision/." "${dest}/"
+  done
+  if grep -q '^marvinos:' "${TARGET_ROOT}/etc/passwd" 2>/dev/null; then
+    chroot "${TARGET_ROOT}" chown -R marvinos:marvinos /opt/MarvinOS_Data/models 2>/dev/null || true
+  fi
+  log "vision ONNX ready"
+  COMPONENTS+=("vision")
+fi
+
+# Whisper HF cache
+if [[ -d "${BUNDLE}/whisper/models--Systran--faster-whisper-small" ]]; then
+  for dest in \
+    "${TARGET_ROOT}/opt/MarvinOS_Data/whisper/models--Systran--faster-whisper-small" \
+    "${TARGET_ROOT}/opt/marvinos_data/whisper/models--Systran--faster-whisper-small"
+  do
+    mkdir -p "${dest}"
+    if command -v rsync >/dev/null 2>&1; then
+      rsync -a "${BUNDLE}/whisper/models--Systran--faster-whisper-small/" "${dest}/"
+    else
+      cp -a "${BUNDLE}/whisper/models--Systran--faster-whisper-small/." "${dest}/"
+    fi
+  done
+  if grep -q '^marvinos:' "${TARGET_ROOT}/etc/passwd" 2>/dev/null; then
+    chroot "${TARGET_ROOT}" chown -R marvinos:marvinos /opt/MarvinOS_Data/whisper 2>/dev/null || true
+  fi
+  log "whisper cache ready"
+  COMPONENTS+=("whisper")
+fi
+
+# Licenses → /usr/share/marvinos/licenses (Calamares + docs)
+if [[ -d "${BUNDLE}/licenses" ]]; then
+  mkdir -p "${TARGET_ROOT}/usr/share/marvinos/licenses" \
+    "${TARGET_ROOT}/usr/share/doc/marvinos"
+  cp -a "${BUNDLE}/licenses/." "${TARGET_ROOT}/usr/share/marvinos/licenses/"
+  [[ -f "${BUNDLE}/licenses/AGPLv3.txt" ]] \
+    && cp -f "${BUNDLE}/licenses/AGPLv3.txt" "${TARGET_ROOT}/usr/share/doc/marvinos/AGPLv3.txt"
+  [[ -f "${BUNDLE}/licenses/AS-IS.txt" ]] \
+    && cp -f "${BUNDLE}/licenses/AS-IS.txt" "${TARGET_ROOT}/usr/share/doc/marvinos/AS-IS.txt"
+  [[ -f "${BUNDLE}/licenses/THIRD_PARTY-NOTICES.txt" ]] \
+    && cp -f "${BUNDLE}/licenses/THIRD_PARTY-NOTICES.txt" \
+      "${TARGET_ROOT}/usr/share/doc/marvinos/THIRD_PARTY-NOTICES.txt"
+  log "licenses planted"
+  COMPONENTS+=("licenses")
+fi
+
+mkdir -p "${TARGET_ROOT}/var/lib/marvinos"
+{
+  echo "iso-offline-bundle"
+  echo "bundle=${BUNDLE}"
+  echo "target=${TARGET_ROOT}"
+  printf 'components=%s\n' "${COMPONENTS[*]:-}"
+  for c in "${COMPONENTS[@]:-}"; do
+    echo "component=${c}"
+  done
+  date -Is
+} >"${TARGET_ROOT}/var/lib/marvinos/offline-bundle-installed"
+log "done — wrote offline-bundle-installed (${COMPONENTS[*]:-})"
+exit 0

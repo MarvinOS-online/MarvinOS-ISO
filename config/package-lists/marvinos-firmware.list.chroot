@@ -1,0 +1,29 @@
+# Always on the live/installed image (security + offline Extras).
+# non-free-firmware component must be enabled in live-build archive areas.
+intel-microcode
+amd64-microcode
+firmware-linux-nonfree
+firmware-misc-nonfree
+firmware-amd-graphics
+firmware-atheros
+firmware-iwlwifi
+firmware-realtek
+firmware-mediatek
+firmware-brcm80211
+firmware-intel-graphics
+firmware-intel-sound
+firmware-sof-signed
+# Flatpak / Snap stacks so default Extras apt is local
+flatpak
+xdg-desktop-portal
+xdg-desktop-portal-gnome
+xdg-desktop-portal-gtk
+gnome-software
+gnome-software-plugin-flatpak
+snapd
+gnome-software-plugin-snap
+# NVIDIA offline module builds (first-boot)
+dkms
+build-essential
+linux-headers-amd64
+pkg-config

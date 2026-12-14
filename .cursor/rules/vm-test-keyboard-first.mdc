@@ -1,0 +1,32 @@
+---
+description: Prefer keyboard over mouse when driving VM/installer tests; never change VM hardware
+alwaysApply: true
+---
+
+# VM / installer testing — keyboard first, hardware frozen
+
+When automating Calamares, GDM, desktop dialogs, or terminals in the Proxmox VM (QMP/VNC):
+
+1. **Focus-click once** on the **center of the Calamares title bar** (or inert chrome far from controls) so the window is focused without changing settings, then use keyboard.
+2. **Defaults already correct → keyboard shortcut** (**Alt+N** Next, **Alt+B** Back, **Alt+C** Cancel, **Alt+I** Install). Do not Tab the whole page just to press Next.
+3. **Fields need work → Tab** / arrows to fill; **Space** for focused buttons/checkboxes that have no shortcut.
+4. **Mouse is focus-only** (title bar / Users first text field). Never click Next/Cancel/lists/maps — you will miss and scramble the UI.
+5. Bare Alt (no chord) opens GNOME Activities — always send Alt+letter as one chord after a focus-click. If Activities opens: Escape, focus-click, retry.
+6. When you learn a working sequence, **update** `.cursor/skills/marvinos-vm-testing/SKILL.md` the same turn.
+7. Users (`usersq`): Tab often stuck on footer — one click into Full name, then keyboard only; never Alt+N in a password box (types literal `n`).
+
+## Hardware must never be changed
+
+Do not change VM hardware (boot order, disks, NIC, GPU/`hostpci`, CD attach/detach as a boot hack, etc.). Use keyboard boot-menu selection instead of `qm set` rewires.
+
+## Boot device selection (do not rewire hardware)
+
+Default VM100 layout: disk on `scsi0`, empty CD on `ide2` (`none,media=cdrom`), boot order `scsi0;ide2`. Leave that alone for normal testing.
+
+To boot the installer ISO: attach the ISO to `ide2` when needed, then at the Proxmox/SeaBIOS/OVMF splash **press Escape** and pick the CD/DVD boot entry. Do **not** change boot order or detach/reattach disks just to switch between disk and ISO. After install testing, put `ide2` back to empty `none,media=cdrom` and keep `boot: order=scsi0;ide2`.
+
+**Live ISO boot screen:** after the DVD starts, the MarvinOS GRUB menu
+(`MarvinOS Installer (amd64)`, …) will wait indefinitely — **press Enter** to
+boot the installer. Do not sit on that screen hoping it auto-continues.
+
+See also project skill `.cursor/skills/marvinos-vm-testing/SKILL.md`.

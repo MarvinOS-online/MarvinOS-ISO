@@ -1,0 +1,18 @@
+artwork/generated/
+work/
+out/
+*.iso
+*.deb
+.cache/
+vendor/*.deb
+calamares-settings-debian_*.deb
+config/includes.chroot/usr/local/share/marvinos/packages/*.deb
+.*.marvinos.json
+*.marvinos.json
+
+# Offline ISO assets (staged locally; huge)
+vendor/offline/
+config/includes.binary/marvinos-offline/
+
+__pycache__/
+*.pyc

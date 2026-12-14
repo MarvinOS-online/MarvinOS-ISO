@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=MarvinOS Installer
+GenericName=MarvinOS Installer
+Exec=calamares-install-marvinos
+Comment=Install MarvinOS to disk (Debian + LUKS/Btrfs). After reboot run Finish MarvinOS Setup / sudo marvinos-setup
+Keywords=calamares;system;install;marvinos;installer
+Icon=marvinos-logo
+Terminal=false
+Categories=Qt;System;
+StartupWMClass=calamares
+StartupNotify=True

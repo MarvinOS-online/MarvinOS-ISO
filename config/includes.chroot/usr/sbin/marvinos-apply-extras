@@ -1,0 +1,173 @@
+#!/bin/bash
+# Apply Calamares Extras selections on the target (shell — avoid Python jobs).
+# Selected ids come from packagechooserq via GlobalStorage expansion:
+#   MARVINOS_EXTRAS_IDS=${gs[packagechooser_packagechooserq]}
+# Never fail the Calamares install over apt/network quirks.
+set +e
+
+log() { echo "marvinos-apply-extras: $*" >&2; }
+
+resolve_root() {
+  local cand
+  for cand in "${1:-}" "${ROOT:-}" "${MARVINOS_TARGET_ROOT:-}"; do
+    cand="${cand//\'/}"
+    cand="${cand//\"/}"
+    if [[ -n "${cand}" && -d "${cand}/etc" && -d "${cand}/usr" ]]; then
+      echo "${cand}"
+      return 0
+    fi
+  done
+  while read -r cand; do
+    if [[ -d "${cand}/etc" && -d "${cand}/usr" ]]; then
+      echo "${cand}"
+      return 0
+    fi
+  done < <(find /tmp /var/tmp -maxdepth 1 -type d -name 'calamares-root-*' 2>/dev/null || true)
+  for cand in /tmp/calamares-root-* /var/tmp/calamares-root-* /tmp/calamares-*/root; do
+    if [[ -d "${cand}/etc" && -d "${cand}/usr" ]]; then
+      echo "${cand}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+ROOT="$(resolve_root "${1:-}" || true)"
+IDS="${MARVINOS_EXTRAS_IDS:-}"
+INSTALL_USER="${MARVINOS_USERNAME:-${USER:-}}"
+
+if [[ -z "$ROOT" || ! -d "$ROOT" ]]; then
+  log "no target ROOT; skipping"
+  exit 0
+fi
+
+IDS="${IDS//\'/}"
+IDS="${IDS//\"/}"
+IDS="$(printf '%s' "$IDS" | tr -d '[:space:]')"
+INSTALL_USER="${INSTALL_USER//\'/}"
+INSTALL_USER="${INSTALL_USER//\"/}"
+INSTALL_USER="$(printf '%s' "$INSTALL_USER" | tr -d '[:space:]')"
+
+has_id() {
+  local needle="$1"
+  [[ ",${IDS}," == *",${needle},"* ]]
+}
+
+in_target() {
+  chroot "$ROOT" "$@"
+}
+
+log "ids=${IDS:-<none>} root=$ROOT user=${INSTALL_USER:-<none>}"
+
+mkdir -p "$ROOT/var/lib/marvinos" /var/lib/marvinos
+echo "$IDS" >"$ROOT/var/lib/marvinos/packagechooser-ids"
+echo "$IDS" >/var/lib/marvinos/packagechooser-ids
+echo "$INSTALL_USER" >"$ROOT/var/lib/marvinos/extras-username" 2>/dev/null || true
+
+# Soft apt update: never fail Calamares; prefer local packages already in the image.
+soft_apt_update() {
+  # Temporarily ignore Pages apt if present (unreachable offline).
+  local pages="$ROOT/etc/apt/sources.list.d/marvinos-aifs.list"
+  local pages_off=""
+  if [[ -f "$pages" ]]; then
+    pages_off="${pages}.marvinos-extras-off"
+    mv -f "$pages" "$pages_off" 2>/dev/null || pages_off=""
+  fi
+  in_target apt-get update -y >/dev/null 2>&1 || true
+  if [[ -n "$pages_off" && -f "$pages_off" ]]; then
+    mv -f "$pages_off" "$pages" 2>/dev/null || true
+  fi
+}
+
+# --- apt packages (many already in squashfs via marvinos-firmware.list) ---
+pkgs=()
+if has_id nonfree-firmware; then
+  pkgs+=(
+    firmware-linux-nonfree firmware-misc-nonfree firmware-amd-graphics
+    firmware-atheros firmware-iwlwifi firmware-realtek firmware-mediatek
+    firmware-brcm80211 firmware-intel-graphics firmware-intel-sound
+    firmware-sof-signed amd64-microcode intel-microcode
+  )
+fi
+if has_id flathub; then
+  pkgs+=(
+    flatpak xdg-desktop-portal xdg-desktop-portal-gnome
+    xdg-desktop-portal-gtk gnome-software gnome-software-plugin-flatpak
+  )
+fi
+if has_id snap; then
+  pkgs+=(snapd gnome-software gnome-software-plugin-snap)
+fi
+
+if ((${#pkgs[@]})); then
+  log "ensuring: ${pkgs[*]}"
+  soft_apt_update
+  in_target apt-get install -y --no-install-recommends "${pkgs[@]}" \
+    || log "apt install had errors (continuing — packages may already be present)"
+fi
+
+# Always ensure microcode on the target (security baseline), even if Extras skipped.
+soft_apt_update
+in_target apt-get install -y --no-install-recommends intel-microcode amd64-microcode \
+  || log "microcode install skipped/failed (continuing)"
+
+if has_id nonfree-firmware; then
+  shopt -s nullglob
+  for f in "$ROOT/etc/apt/sources.list" "$ROOT/etc/apt/sources.list.d"/*.list; do
+    [[ -f "$f" ]] || continue
+    if grep -qE '^[[:space:]]*deb ' "$f"; then
+      sed -i -E 's/^(deb[^#]*\s)(main)([[:space:]]|$)/\1main contrib non-free-firmware\3/g' "$f" 2>/dev/null || true
+    fi
+  done
+  shopt -u nullglob
+fi
+
+# --- Flathub (local .flatpakrepo; do not require network for remote-add) ---
+if has_id flathub; then
+  mkdir -p "$ROOT/etc/flatpak/remotes.d" "$ROOT/usr/share/marvinos"
+  cat >"$ROOT/etc/flatpak/remotes.d/flathub.flatpakrepo" <<'EOF'
+[Flatpak Repo]
+Title=Flathub
+Url=https://dl.flathub.org/repo/
+Homepage=https://flathub.org/
+Comment=Central repository of Flatpak applications
+EOF
+  cp -f "$ROOT/etc/flatpak/remotes.d/flathub.flatpakrepo" \
+    "$ROOT/usr/share/marvinos/flathub.flatpakrepo" 2>/dev/null || true
+  # Prefer local file path so remote-add does not need HTTPS at install time.
+  if in_target test -x /usr/bin/flatpak; then
+    in_target flatpak remote-add --if-not-exists --system flathub \
+      /usr/share/marvinos/flathub.flatpakrepo 2>/dev/null \
+      || in_target flatpak remote-add --if-not-exists --system flathub \
+        /etc/flatpak/remotes.d/flathub.flatpakrepo 2>/dev/null \
+      || log "flatpak remote-add skipped (offline OK; repo file is planted)"
+  fi
+fi
+
+# --- Snap (enable only; store/seed refresh is online-only and must not fail install) ---
+if has_id snap; then
+  in_target systemctl enable snapd.socket 2>/dev/null \
+    || in_target systemctl enable snapd 2>/dev/null \
+    || log "snapd enable skipped"
+fi
+
+# --- Passwordless sudo ------------------------------------------------------
+if has_id passwordless-sudo; then
+  if [[ -z "$INSTALL_USER" || "$INSTALL_USER" == "root" ]]; then
+    INSTALL_USER="$(awk -F: '$3>=1000 && $1!="nobody" {print $1; exit}' "$ROOT/etc/passwd" 2>/dev/null || true)"
+  fi
+  if [[ -n "$INSTALL_USER" && "$INSTALL_USER" != "root" ]]; then
+    mkdir -p "$ROOT/etc/sudoers.d"
+    printf '# MarvinOS installer (passwordless-sudo)\n%s ALL=(ALL:ALL) NOPASSWD:ALL\n' "$INSTALL_USER" \
+      >"$ROOT/etc/sudoers.d/marvinos-nopasswd"
+    chmod 440 "$ROOT/etc/sudoers.d/marvinos-nopasswd"
+    if [[ -x "$ROOT/usr/sbin/visudo" ]] || in_target test -x /usr/sbin/visudo; then
+      in_target visudo -cf /etc/sudoers.d/marvinos-nopasswd || log "visudo warned on nopasswd file"
+    fi
+    log "passwordless sudo for $INSTALL_USER"
+  else
+    log "passwordless-sudo selected but no install user found — skipped"
+  fi
+fi
+
+exit 0

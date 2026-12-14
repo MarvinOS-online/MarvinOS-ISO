@@ -1,0 +1,71 @@
+#!/bin/bash
+# Optional full-disk random wipe before Calamares formats LUKS.
+# Shell job (not Python) so a failure cannot abort Calamares via pybind11.
+# Always exit 0 — never fail the install.
+set +e
+
+log() { echo "marvinos-luks-prep-wipe: $*" >&2; }
+
+want_wipe=0
+case "${MARVINOS_LUKS_WIPE:-}" in
+  1|yes|true|always|wipe) want_wipe=1 ;;
+  0|no|false|skip|never) want_wipe=0 ;;
+esac
+
+pref=/var/lib/marvinos/luks-wipe.pref
+if [[ -f "$pref" ]]; then
+  val=$(tr '[:upper:]' '[:lower:]' <"$pref" | tr -d '[:space:]')
+  case "$val" in
+    1|yes|wipe) want_wipe=1 ;;
+    0|no|skip) want_wipe=0 ;;
+  esac
+fi
+
+# Extras checkboxes (packagechooserq) → GS → env MARVINOS_EXTRAS_IDS
+IDS="${MARVINOS_EXTRAS_IDS:-}"
+IDS="${IDS//\'/}"
+IDS="${IDS//\"/}"
+IDS="$(echo "$IDS" | tr -d '[:space:]')"
+if [[ ",${IDS}," == *",luks-wipe,"* ]]; then
+  want_wipe=1
+fi
+
+# Legacy file drop (optional tooling / older hooks)
+sel=/var/lib/marvinos/packagechooser-ids
+if [[ -f "$sel" ]] && grep -E '(^|,)luks-wipe(,|$)' "$sel" >/dev/null 2>&1; then
+  want_wipe=1
+fi
+
+if [[ "$want_wipe" -ne 1 ]]; then
+  log "skipping random wipe (tick Extras → Random-wipe, or MARVINOS_LUKS_WIPE=wipe)"
+  exit 0
+fi
+
+# Best-effort: wipe the disk that holds the to-be-root device from lsblk heuristics.
+# Prefer explicit device file written by a prior step.
+disk=""
+if [[ -f /var/lib/marvinos/luks-wipe.disk ]]; then
+  disk=$(cat /var/lib/marvinos/luks-wipe.disk)
+fi
+
+if [[ -z "$disk" || ! -b "$disk" ]]; then
+  # Fall back: largest non-removable disk that is not the live medium
+  disk=$(lsblk -dno NAME,TYPE,RM,SIZE -e 7,11 2>/dev/null | awk '
+    $2=="disk" && $3==0 { print "/dev/"$1, $4 }' | sort -k2 -h | tail -1 | awk '{print $1}')
+fi
+
+if [[ -z "$disk" || ! -b "$disk" ]]; then
+  log "no target disk resolved; skipping wipe"
+  exit 0
+fi
+
+log "wiping $disk with random data (slow)"
+swapoff -a >/dev/null 2>&1
+# Unmount children best-effort
+while read -r mp; do
+  [[ -n "$mp" ]] && umount -R "$mp" >/dev/null 2>&1
+done < <(lsblk -nr -o MOUNTPOINT "$disk" 2>/dev/null | awk 'NF' | awk '{print length, $0}' | sort -rn | cut -d" " -f2-)
+
+dd if=/dev/urandom of="$disk" bs=16M status=progress conv=fsync >/dev/null 2>&1 || true
+log "wipe finished (or interrupted); continuing install"
+exit 0

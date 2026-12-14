@@ -1,0 +1,13 @@
+[Unit]
+Description=Ensure OpenSSH host keys exist
+DefaultDependencies=no
+Before=ssh.service sshd.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ssh-keygen -A
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

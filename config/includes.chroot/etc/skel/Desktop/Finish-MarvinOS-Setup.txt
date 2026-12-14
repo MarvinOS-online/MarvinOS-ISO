@@ -1,0 +1,55 @@
+Finish MarvinOS AIFS setup
+==========================
+
+Calamares installs Debian + GNOME and preinstalls the marvinos-desktop package.
+
+Boot / reboot sequence (installed system)
+-----------------------------------------
+  Installer boot — live ISO / Calamares (install to disk).
+
+  First reboot   — first boot of the installed system. MarvinOS holds the
+                   login screen and installs the NVIDIA/CUDA driver when
+                   needed, then reboots again (still before login).
+                   KEEP THE INSTALL DVD/USB INSERTED — do not remove it yet.
+
+  Second reboot  — continues setup unattended: brings up the AI stack and
+                   finishes models (often already planted offline from the
+                   ISO). Then reboots once more — still before login.
+                   Keep the install media inserted until login.
+
+  Third reboot   — setup is complete; the login screen appears.
+                   It is now safe to remove the install media.
+
+During setup the console shows progress lines; details are in:
+  /var/log/marvinos-auto-setup.log
+  /var/log/marvinos-auto-setup-detail.log
+If marvinos.target is active and /var/lib/marvinos/setup-completed exists,
+you can ignore this note.
+
+The installer asks you to accept the NVIDIA CUDA/driver license before
+continuing. Offline NVIDIA drivers, Ollama models, and Piper voices are
+copied from the ISO when present so setup does not re-download them.
+
+Manual / repair
+---------------
+  sudo marvinos-setup
+  sudo MARVINOS_MODE=thin marvinos-setup
+  sudo MARVINOS_FORCE_DEVICE=cpu marvinos-setup
+
+Skip auto-setup next boot:
+  sudo touch /var/lib/marvinos/skip-auto-setup
+  # or kernel cmdline: marvinos.skip_auto_setup=1
+
+Desktop launcher “Finish MarvinOS Setup” still works if you need to re-run.
+
+WARNING — NVIDIA driver / CUDA
+------------------------------
+Setup may install or replace the NVIDIA driver (and CUDA level). It snapshots
+the previous driver under /var/lib/marvinos/nvidia-driver-backup/. Undo with:
+
+  sudo marvinos-restore-nvidia-driver
+
+Full / provider baseline: ≥12 GiB total NVIDIA VRAM, ≥6 CPU cores recommended.
+Web Console (after setup): https://<this-host>:8443/
+
+More: https://github.com/MarvinOS-online/MarvinOS-AIFS

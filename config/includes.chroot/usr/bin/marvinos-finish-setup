@@ -1,0 +1,94 @@
+#!/bin/sh
+# Interactive “Finish MarvinOS AIFS setup” helper for the installed desktop.
+# Does NOT run automatically without confirmation — marvinos-setup may
+# install/replace the NVIDIA driver.
+set -e
+
+MARKER=/var/lib/marvinos/setup-completed
+PROMPT_MARKER=/var/lib/marvinos/setup-prompted
+
+is_live() {
+  grep -qs 'boot=live' /proc/cmdline 2>/dev/null && return 0
+  [ -d /lib/live/mount/rootfs ] && return 0
+  [ -d /run/live/rootfs ] && return 0
+  return 1
+}
+
+setup_done() {
+  [ -f "$MARKER" ] && return 0
+  systemctl is-active --quiet marvinos.target 2>/dev/null && return 0
+  return 1
+}
+
+run_setup() {
+  # Prefer a visible terminal so driver prompts / reboot notices are readable.
+  if command -v gnome-terminal >/dev/null 2>&1; then
+    exec gnome-terminal --title="MarvinOS AIFS setup" -- bash -lc \
+      'echo "Running: sudo marvinos-setup"; echo; sudo marvinos-setup; ec=$?;
+       if [ $ec -eq 0 ]; then sudo mkdir -p /var/lib/marvinos && sudo touch /var/lib/marvinos/setup-completed; fi;
+       echo; echo "Exit code: $ec — press Enter to close."; read -r _'
+  fi
+  if command -v x-terminal-emulator >/dev/null 2>&1; then
+    exec x-terminal-emulator -T "MarvinOS AIFS setup" -e bash -lc \
+      'echo "Running: sudo marvinos-setup"; echo; sudo marvinos-setup; ec=$?;
+       if [ $ec -eq 0 ]; then sudo mkdir -p /var/lib/marvinos && sudo touch /var/lib/marvinos/setup-completed; fi;
+       echo; echo "Exit code: $ec — press Enter to close."; read -r _'
+  fi
+  # Fallback: pkexec without a terminal (less ideal for long setup output)
+  if command -v pkexec >/dev/null 2>&1; then
+    pkexec env MARVINOS_MODE="${MARVINOS_MODE:-}" MARVINOS_FORCE_DEVICE="${MARVINOS_FORCE_DEVICE:-}" \
+      marvinos-setup
+    mkdir -p /var/lib/marvinos 2>/dev/null || true
+    touch "$MARKER" 2>/dev/null || true
+    return 0
+  fi
+  echo "Open a terminal and run: sudo marvinos-setup" >&2
+  exit 1
+}
+
+# Autostart / oneshot path: --prompt shows a dialog once per install.
+if [ "${1:-}" = "--prompt" ]; then
+  if is_live; then
+    exit 0
+  fi
+  if setup_done; then
+    exit 0
+  fi
+  if [ -f "$PROMPT_MARKER" ] && [ "${MARVINOS_FORCE_PROMPT:-0}" != "1" ]; then
+    exit 0
+  fi
+  mkdir -p /var/lib/marvinos 2>/dev/null || true
+  touch "$PROMPT_MARKER" 2>/dev/null || true
+
+  msg="MarvinOS AIFS is packaged but not configured yet.
+
+Run setup now? This may install or replace the NVIDIA driver
+(and CUDA) for your GPU, then ask for a reboot.
+
+Thin / CPU-only modes:
+  sudo MARVINOS_MODE=thin marvinos-setup
+  sudo MARVINOS_FORCE_DEVICE=cpu marvinos-setup
+
+Details: Desktop → Finish-MarvinOS-Setup.txt"
+
+  if command -v zenity >/dev/null 2>&1; then
+    if zenity --question --title="Finish MarvinOS setup" --width=420 --text="$msg"; then
+      run_setup
+    fi
+    exit 0
+  fi
+  # No zenity: still open the launcher path
+  run_setup
+fi
+
+# Direct launcher (Desktop / app menu)
+if setup_done && [ "${MARVINOS_FORCE_SETUP:-0}" != "1" ]; then
+  if command -v zenity >/dev/null 2>&1; then
+    if ! zenity --question --title="MarvinOS setup" --width=360 \
+      --text="marvinos.target looks active (setup may already be done).\n\nRun sudo marvinos-setup again anyway?"; then
+      exit 0
+    fi
+  fi
+fi
+
+run_setup

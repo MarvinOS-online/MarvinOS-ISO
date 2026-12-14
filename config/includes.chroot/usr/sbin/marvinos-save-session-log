@@ -1,0 +1,43 @@
+#!/bin/bash
+# Copy Calamares session.log onto target /boot (and ESP if mounted).
+set +e
+LOG=""
+for f in \
+  /root/.cache/Calamares/Calamares/session.log \
+  /root/.cache/calamares/session.log \
+  /home/*/.cache/Calamares/Calamares/session.log \
+  /home/*/.cache/calamares/session.log; do
+  if [[ -f "$f" ]]; then
+    LOG="$f"
+    break
+  fi
+done
+
+mkdir -p /var/log/marvinos
+if [[ -n "$LOG" ]]; then
+  cp -a "$LOG" /var/log/marvinos/calamares-session.log 2>/dev/null
+  tail -n 400 "$LOG" >/var/log/marvinos/calamares-session.tail.txt 2>/dev/null
+fi
+
+save_to() {
+  local root="$1"
+  [[ -d "$root/etc" ]] || return 0
+  mkdir -p "$root/var/log/marvinos" "$root/boot" 2>/dev/null
+  if [[ -n "$LOG" ]]; then
+    cp -a "$LOG" "$root/boot/marvinos-calamares-session.log" 2>/dev/null
+    cp -a "$LOG" "$root/var/log/marvinos/calamares-session.log" 2>/dev/null
+    tail -n 400 "$LOG" >"$root/boot/marvinos-calamares-tail.txt" 2>/dev/null
+  fi
+  if [[ -d "$root/boot/efi" && -n "$LOG" ]]; then
+    cp -a "$LOG" "$root/boot/efi/marvinos-calamares-session.log" 2>/dev/null || true
+  fi
+}
+
+for d in /tmp/calamares-root-* /var/tmp/calamares-root-*; do
+  [[ -d "$d/etc" ]] && save_to "$d"
+done
+while read -r mp; do
+  [[ -f "$mp/etc/os-release" ]] && save_to "$mp"
+done < <(findmnt -nlo TARGET -t btrfs,ext4 2>/dev/null | grep -E '^/(tmp|var/tmp)/' || true)
+
+exit 0

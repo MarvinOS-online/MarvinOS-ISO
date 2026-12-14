@@ -1,0 +1,162 @@
+#!/bin/bash
+# Remove live-only "Install MarvinOS" / Calamares launchers from the installed
+# target. Never remove Finish-MarvinOS-Setup or AIFS apps.
+#
+# Runs either:
+#   - during Calamares (dontChroot:true) against calamares-root-*, or
+#   - inside the target (dontChroot:false / first-boot) with ROOT=/
+# Always exit 0 — never fail the install over desktop cleanup.
+set +e
+
+log() { echo "marvinos-remove-live-installer: $*"; }
+
+discover_root() {
+  local cand
+  if [[ -n "${MARVINOS_INSTALL_ROOT:-}" && -d "${MARVINOS_INSTALL_ROOT}/etc" ]]; then
+    echo "${MARVINOS_INSTALL_ROOT}"
+    return 0
+  fi
+  for cand in "${1:-}" "${ROOT:-}" "${MARVINOS_TARGET_ROOT:-}"; do
+    cand="${cand//\'/}"
+    cand="${cand//\"/}"
+    if [[ -n "${cand}" && -d "${cand}/etc" && -d "${cand}/usr" ]]; then
+      # Refuse live overlay when Calamares accidentally passes /
+      if [[ "${cand}" == "/" ]] && {
+        grep -qs 'boot=live' /proc/cmdline 2>/dev/null \
+          || [[ -d /lib/live/mount ]] || [[ -d /run/live ]]
+      }; then
+        continue
+      fi
+      echo "${cand}"
+      return 0
+    fi
+  done
+  while read -r cand; do
+    if [[ -d "${cand}/etc" && -d "${cand}/usr" ]]; then
+      echo "${cand}"
+      return 0
+    fi
+  done < <(find /tmp /var/tmp /run -maxdepth 2 -type d -name 'calamares-root-*' 2>/dev/null || true)
+  for cand in /tmp/calamares-root-* /var/tmp/calamares-root-* /run/calamares-root-* /tmp/calamares-*/root; do
+    if [[ -d "${cand}/etc" && -d "${cand}/usr" ]]; then
+      echo "${cand}"
+      return 0
+    fi
+  done
+  while read -r mp; do
+    if [[ -f "${mp}/etc/os-release" && -d "${mp}/usr/sbin" ]]; then
+      echo "${mp}"
+      return 0
+    fi
+  done < <(findmnt -nlo TARGET -t btrfs,ext4 2>/dev/null | grep -E '^/(tmp|var/tmp|run)/' || true)
+  if [[ -d /target/etc && -d /target/usr ]]; then
+    echo /target
+    return 0
+  fi
+  # Installed system / Calamares chroot (dontChroot:false → cwd is target, ROOT=/)
+  if ! grep -qs 'boot=live' /proc/cmdline 2>/dev/null \
+    && [[ ! -d /lib/live/mount ]] && [[ ! -d /run/live ]]; then
+    if [[ -f /etc/debian_version && -d /usr/share/applications ]]; then
+      echo "/"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+ROOT="$(discover_root "${1:-}")" || {
+  log "WARN: no Calamares/install root found — skip (exit 0)"
+  exit 0
+}
+log "target=${ROOT}"
+
+# Target log always; host log best-effort (may lack perms in unit tests)
+mkdir -p "${ROOT}/var/log/marvinos" 2>/dev/null || true
+{
+  echo "==== $(date -Is) target=${ROOT}"
+} >>"${ROOT}/var/log/marvinos/remove-live-installer.log" 2>/dev/null || true
+if mkdir -p /var/log/marvinos 2>/dev/null; then
+  {
+    echo "==== $(date -Is) target=${ROOT} cmdline=$(tr -d '\0' </proc/cmdline 2>/dev/null | head -c 120)"
+  } >>/var/log/marvinos/remove-live-installer.host.log 2>/dev/null || true
+fi
+
+purge_path() {
+  local p="$1"
+  if [[ -e "$p" || -L "$p" ]]; then
+    rm -f "$p" 2>/dev/null || true
+    log "removed $p"
+    echo "removed $p" >>"${ROOT}/var/log/marvinos/remove-live-installer.log" 2>/dev/null || true
+  fi
+}
+
+# System application launchers (live-only)
+purge_path "${ROOT}/usr/share/applications/install-marvinos.desktop"
+purge_path "${ROOT}/usr/share/applications/calamares-install-marvinos.desktop"
+purge_path "${ROOT}/usr/share/applications/calamares.desktop"
+purge_path "${ROOT}/usr/share/applications/calamares.desktop.orig"
+purge_path "${ROOT}/usr/bin/calamares-install-marvinos"
+purge_path "${ROOT}/etc/xdg/autostart/marvinos-installer.desktop"
+
+# Skel Desktop — live hook installs MarvinOS-Installer.desktop
+purge_path "${ROOT}/etc/skel/Desktop/MarvinOS-Installer.desktop"
+purge_path "${ROOT}/etc/skel/Desktop/Install-MarvinOS.desktop"
+purge_path "${ROOT}/etc/skel/Desktop/install-marvinos.desktop"
+purge_path "${ROOT}/etc/skel/Desktop/Install MarvinOS.desktop"
+purge_path "${ROOT}/etc/skel/Desktop/calamares-install-marvinos.desktop"
+
+# User homes (usersq usually ran already)
+shopt -s nullglob
+for home in "${ROOT}"/home/*; do
+  [[ -d "${home}" ]] || continue
+  purge_path "${home}/Desktop/MarvinOS-Installer.desktop"
+  purge_path "${home}/Desktop/Install-MarvinOS.desktop"
+  purge_path "${home}/Desktop/install-marvinos.desktop"
+  purge_path "${home}/Desktop/Install MarvinOS.desktop"
+  purge_path "${home}/Desktop/calamares-install-marvinos.desktop"
+  purge_path "${home}/.local/share/applications/install-marvinos.desktop"
+  purge_path "${home}/.local/share/applications/calamares-install-marvinos.desktop"
+  purge_path "${home}/.local/share/applications/calamares.desktop"
+  purge_path "${home}/.local/share/applications/MarvinOS-Installer.desktop"
+done
+shopt -u nullglob
+
+sweep_dir() {
+  local dir="$1"
+  [[ -d "${dir}" ]] || return 0
+  local f base
+  while IFS= read -r -d '' f; do
+    base="$(basename "${f}")"
+    case "${base}" in
+      *calamares*|*install*marvinos*|*Install*MarvinOS*|*MarvinOS-Installer*)
+        purge_path "${f}"
+        ;;
+    esac
+  done < <(find "${dir}" -maxdepth 1 -type f \( -name '*.desktop' -o -name '*.desktop.orig' \) -print0 2>/dev/null || true)
+}
+
+sweep_dir "${ROOT}/usr/share/applications"
+sweep_dir "${ROOT}/etc/skel/Desktop"
+for home in "${ROOT}"/home/*; do
+  sweep_dir "${home}/Desktop"
+  sweep_dir "${home}/.local/share/applications"
+done
+
+if command -v chroot >/dev/null 2>&1 && [[ "${ROOT}" != "/" && -x "${ROOT}/usr/bin/update-desktop-database" ]]; then
+  chroot "${ROOT}" update-desktop-database /usr/share/applications 2>/dev/null || true
+elif [[ "${ROOT}" == "/" ]] && command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database /usr/share/applications 2>/dev/null || true
+fi
+
+for keep in \
+  "${ROOT}/etc/skel/Desktop/Finish-MarvinOS-Setup.txt" \
+  "${ROOT}/usr/share/applications/marvinos.desktop" \
+  "${ROOT}/usr/share/applications/marvinos-finish-setup.desktop"
+do
+  if [[ -e "${keep}" ]]; then
+    log "kept ${keep}"
+  fi
+done
+
+log "live installer purge complete"
+exit 0

@@ -1,0 +1,34 @@
+#!/bin/sh
+set -e
+cat > /etc/os-release <<'ORE'
+PRETTY_NAME="MarvinOS 0.1 (paranoid)"
+NAME="MarvinOS"
+VERSION_ID="0.1"
+VERSION="0.1 (paranoid)"
+VERSION_CODENAME=paranoid
+ID=marvinos
+ID_LIKE=debian
+HOME_URL="https://marvinos.local"
+SUPPORT_URL="https://marvinos.local/support"
+BUG_REPORT_URL="https://marvinos.local/bugs"
+ORE
+
+cat > /etc/lsb-release <<'LRE'
+DISTRIB_ID=MarvinOS
+DISTRIB_RELEASE=0.1
+DISTRIB_CODENAME=paranoid
+DISTRIB_DESCRIPTION="MarvinOS 0.1"
+LRE
+
+if [ -f /usr/share/grub/marvinos-splash.png ]; then
+  mkdir -p /usr/share/images/desktop-base
+  ln -sfn /usr/share/grub/marvinos-splash.png /usr/share/images/desktop-base/desktop-grub.png 2>/dev/null || true
+fi
+
+for f in /usr/share/plymouth/debian-logo.png; do
+  if [ -f "$f" ] && [ -f /usr/share/pixmaps/marvinos-logo.png ]; then
+    cp -f /usr/share/pixmaps/marvinos-logo.png "$f" || true
+  fi
+done
+
+echo "MarvinOS branding hook applied."

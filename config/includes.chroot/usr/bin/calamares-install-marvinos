@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+###
+# MarvinOS Installer wrapper (Calamares on the live ISO).
+# After reboot: sudo marvinos-setup
+###
+set -euo pipefail
+
+if [[ -f /etc/fstab ]]; then
+  sudo mv /etc/fstab /etc/fstab.orig.calamares || true
+fi
+
+export QT_AUTO_SCREEN_SCALE_FACTOR=1
+# Prefer X11 under sudo/pkexec — Wayland+root often kills Calamares mid-wizard
+export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-xcb}"
+
+LOG=/var/log/calamares-marvinos.log
+CALAMARES_BIN="$(command -v calamares)"
+SHOWPW_SO=/usr/lib/marvinos/libmarvinos-showpw.so
+
+run_calamares() {
+  if sudo test -d /var/log 2>/dev/null; then
+    "$@" 2>&1 | sudo tee -a "$LOG"
+    return "${PIPESTATUS[0]}"
+  fi
+  "$@"
+}
+
+# LUKS EncryptWidget show-password (Qt6). Disabled at start of exec via
+# shellprocess@disable-showpw so it cannot abort install jobs.
+env_args=(
+  "DISPLAY=${DISPLAY:-}"
+  "WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-}"
+  "XAUTHORITY=${XAUTHORITY:-}"
+  "QT_QPA_PLATFORM=${QT_QPA_PLATFORM}"
+  "MARVINOS_LUKS_WIPE=${MARVINOS_LUKS_WIPE:-}"
+)
+if [[ -f "$SHOWPW_SO" ]]; then
+  env_args+=("LD_PRELOAD=${SHOWPW_SO}${LD_PRELOAD:+:$LD_PRELOAD}")
+fi
+
+ec=0
+if [[ "$(id -u)" -eq 0 ]]; then
+  run_calamares /usr/bin/env "${env_args[@]}" "${CALAMARES_BIN}" || ec=$?
+elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+  run_calamares sudo -n /usr/bin/env "${env_args[@]}" "${CALAMARES_BIN}" || ec=$?
+else
+  xhost +si:localuser:root 2>/dev/null || true
+  run_calamares pkexec /usr/bin/env "${env_args[@]}" \
+    "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-}" \
+    "${CALAMARES_BIN}" || ec=$?
+  xhost -si:localuser:root 2>/dev/null || true
+fi
+
+# Always try to persist the session log (live + target /boot) for failed installs.
+if [[ -x /usr/sbin/marvinos-save-session-log ]]; then
+  sudo /usr/sbin/marvinos-save-session-log || /usr/sbin/marvinos-save-session-log || true
+elif [[ "$(id -u)" -eq 0 ]]; then
+  /usr/sbin/marvinos-save-session-log 2>/dev/null || true
+fi
+
+if [[ -f /etc/fstab.orig.calamares ]]; then
+  sudo mv /etc/fstab.orig.calamares /etc/fstab || true
+fi
+
+exit "$ec"

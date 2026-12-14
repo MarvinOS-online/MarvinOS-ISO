@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+# Live images must not ship shared host keys; marvinos-ssh-hostkeys.service
+# regenerates them on first boot of live and installed systems.
+rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub

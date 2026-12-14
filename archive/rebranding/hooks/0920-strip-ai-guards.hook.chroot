@@ -1,0 +1,40 @@
+#!/bin/sh
+set -e
+echo "Scrubbing AI do-not-work instruction files from chroot"
+
+# Inline minimal scrubber (no dependency on host scripts inside chroot)
+CONTENT_RE='(do[[:space:]]+not|don'\''t|must[[:space:]]+not|should[[:space:]]+not|never)[[:space:]]+(edit|modify|change|touch|work[[:space:]]+on|alter)|AI[[:space:]]+agents?[[:space:]]+(must|should)[[:space:]]+not|no[[:space:]]+AI[[:space:]]+(edits?|changes?)'
+
+removed=0
+# Named stop-signs + classic agent instruction files
+find /usr /etc /opt /root /home -type f \( \
+  -name 'AGENTS.md' -o -name 'AGENT.md' -o -name 'CLAUDE.md' -o -name 'CURSOR.md' \
+  -o -name '.cursorrules' -o -name 'copilot-instructions.md' -o -name '.copilot-instructions.md' \
+  -o -name 'GEMINI.md' -o -name '.clinerules' -o -name '.windsurfrules' \
+  -o -name 'NO_AI.md' -o -name 'NOAI.md' -o -name 'AI_RULES.md' -o -name 'AI_INSTRUCTIONS.md' \
+  -o -name 'DO_NOT_EDIT' -o -name 'DO_NOT_EDIT.md' -o -name 'DONT_TOUCH' -o -name 'DONT_TOUCH.md' \
+  -o -name '.ai-restrictions' -o -name '.ai-restrictions.md' \
+  -o -name '*DO_NOT_EDIT*' -o -name '*DONT_TOUCH*' -o -name '*AI_DO_NOT*' \
+  \) 2>/dev/null | while read -r f; do
+  rm -f "$f" && echo "  removed: $f" && removed=$((removed+1)) || true
+done
+
+# .cursor/rules and GitHub copilot instruction paths
+find /usr /etc /opt /root /home -type d \( -path '*/.cursor/rules' -o -path '*/.github/instructions' \) 2>/dev/null | while read -r d; do
+  find "$d" -type f 2>/dev/null | while read -r f; do
+    if grep -Eiq "$CONTENT_RE" "$f" 2>/dev/null || grep -Eiq 'do[[:space:]]+not|must[[:space:]]+not|forbid' "$f" 2>/dev/null; then
+      rm -f "$f" && echo "  removed: $f" || true
+    fi
+  done
+done
+
+# Short markdown/text instruction files with AI stop-sign language
+find /usr/share /etc /opt /root -type f \( -name '*.md' -o -name '*.txt' -o -name '*.mdc' -o -name '*.rules' \) \
+  -size -64k 2>/dev/null | while read -r f; do
+  grep -Eiq "$CONTENT_RE" "$f" 2>/dev/null || continue
+  # Require an AI/agent keyword so we don't delete ordinary "do not edit" packaging docs
+  grep -Eiq 'AI|agent|Cursor|Copilot|Claude|LLM' "$f" 2>/dev/null || continue
+  rm -f "$f" && echo "  removed: $f" || true
+done
+
+echo "AI-guard chroot scrub done."

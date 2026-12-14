@@ -1,0 +1,243 @@
+#!/bin/bash
+set -e
+echo "Applying MarvinOS branding (vendor-logos + wallpaper; keep working Plymouth)"
+
+# Do NOT set a custom Plymouth theme that lacks PasswordEntry — LUKS unlock
+# would show a logo on black with no passphrase UI. Keep Debian's theme and
+# only swap the mark.
+
+MARVINOS_LOGOS=/usr/share/desktop-base/marvinos-logos
+DEBIAN_LOGOS=/usr/share/desktop-base/debian-logos
+
+# --- Vendor logos: prefer MarvinOS, and overwrite debian-logos so the swirl
+# is not left on disk in the squashfs either.
+if [[ -d "${MARVINOS_LOGOS}" ]]; then
+  if [[ -d "${DEBIAN_LOGOS}" ]]; then
+    cp -a "${MARVINOS_LOGOS}/." "${DEBIAN_LOGOS}/"
+  fi
+
+  if command -v update-alternatives >/dev/null 2>&1; then
+    update-alternatives --install \
+      /usr/share/images/vendor-logos \
+      vendor-logos \
+      "${MARVINOS_LOGOS}" 100 \
+      --slave /usr/share/icons/vendor/64x64/emblems/emblem-vendor.png \
+        emblem-vendor-64 \
+        /usr/share/icons/desktop-base/64x64/emblems/emblem-marvinos.png \
+      --slave /usr/share/icons/vendor/128x128/emblems/emblem-vendor.png \
+        emblem-vendor-128 \
+        /usr/share/icons/desktop-base/128x128/emblems/emblem-marvinos.png \
+      --slave /usr/share/icons/vendor/256x256/emblems/emblem-vendor.png \
+        emblem-vendor-256 \
+        /usr/share/icons/desktop-base/256x256/emblems/emblem-marvinos.png \
+      --slave /usr/share/icons/vendor/scalable/emblems/emblem-vendor.svg \
+        emblem-vendor-scalable \
+        /usr/share/icons/desktop-base/scalable/emblems/emblem-marvinos.svg \
+      --slave /usr/share/icons/vendor/64x64/emblems/emblem-vendor-symbolic.png \
+        emblem-vendor-symbolic-64 \
+        /usr/share/icons/desktop-base/64x64/emblems/emblem-marvinos-symbolic.png \
+      --slave /usr/share/icons/vendor/128x128/emblems/emblem-vendor-symbolic.png \
+        emblem-vendor-symbolic-128 \
+        /usr/share/icons/desktop-base/128x128/emblems/emblem-marvinos-symbolic.png \
+      --slave /usr/share/icons/vendor/256x256/emblems/emblem-vendor-symbolic.png \
+        emblem-vendor-symbolic-256 \
+        /usr/share/icons/desktop-base/256x256/emblems/emblem-marvinos-symbolic.png \
+      --slave /usr/share/icons/vendor/scalable/emblems/emblem-vendor-symbolic.svg \
+        emblem-vendor-symbolic-scalable \
+        /usr/share/icons/desktop-base/scalable/emblems/emblem-marvinos-symbolic.svg \
+      --slave /usr/share/icons/vendor/64x64/emblems/emblem-vendor-white.png \
+        emblem-vendor-white-64 \
+        /usr/share/icons/desktop-base/64x64/emblems/emblem-marvinos-white.png \
+      --slave /usr/share/icons/vendor/128x128/emblems/emblem-vendor-white.png \
+        emblem-vendor-white-128 \
+        /usr/share/icons/desktop-base/128x128/emblems/emblem-marvinos-white.png \
+      --slave /usr/share/icons/vendor/256x256/emblems/emblem-vendor-white.png \
+        emblem-vendor-white-256 \
+        /usr/share/icons/desktop-base/256x256/emblems/emblem-marvinos-white.png \
+      --slave /usr/share/icons/vendor/scalable/emblems/emblem-vendor-white.svg \
+        emblem-vendor-white-scalable \
+        /usr/share/icons/desktop-base/scalable/emblems/emblem-marvinos-white.svg \
+      || true
+    update-alternatives --set vendor-logos "${MARVINOS_LOGOS}" 2>/dev/null || true
+  fi
+fi
+
+# Overwrite desktop-base / hicolor Debian emblems with MarvinOS marks.
+for size in 64x64 128x128 256x256; do
+  src="/usr/share/icons/desktop-base/${size}/emblems"
+  if [[ -f "${src}/emblem-marvinos.png" ]]; then
+    for dest_root in \
+      /usr/share/icons/desktop-base \
+      /usr/share/icons/hicolor
+    do
+      d="${dest_root}/${size}/emblems"
+      [[ -d "${d}" ]] || continue
+      cp -f "${src}/emblem-marvinos.png" "${d}/emblem-debian.png" 2>/dev/null || true
+      cp -f "${src}/emblem-marvinos-symbolic.png" "${d}/emblem-debian-symbolic.png" 2>/dev/null || true
+      cp -f "${src}/emblem-marvinos-white.png" "${d}/emblem-debian-white.png" 2>/dev/null || true
+    done
+  fi
+done
+# Other hicolor emblem-debian* sizes are staged via includes.chroot (same paths).
+if [[ -f /usr/share/icons/desktop-base/scalable/emblems/emblem-marvinos.svg ]]; then
+  for d in \
+    /usr/share/icons/desktop-base/scalable/emblems \
+    /usr/share/icons/hicolor/scalable/emblems
+  do
+    [[ -d "${d}" ]] || continue
+    cp -f /usr/share/icons/desktop-base/scalable/emblems/emblem-marvinos.svg \
+      "${d}/emblem-debian.svg" 2>/dev/null || true
+    cp -f /usr/share/icons/desktop-base/scalable/emblems/emblem-marvinos-symbolic.svg \
+      "${d}/emblem-debian-symbolic.svg" 2>/dev/null || true
+    cp -f /usr/share/icons/desktop-base/scalable/emblems/emblem-marvinos-white.svg \
+      "${d}/emblem-debian-white.svg" 2>/dev/null || true
+  done
+fi
+
+
+# Pixmaps / Plymouth mark
+if [[ -f /usr/share/pixmaps/marvinos-logo.png ]]; then
+  cp -f /usr/share/pixmaps/marvinos-logo.png /usr/share/plymouth/debian-logo.png 2>/dev/null || true
+  cp -f /usr/share/pixmaps/marvinos-logo.png /usr/share/pixmaps/debian-logo.png 2>/dev/null || true
+fi
+
+# Live ISO boot splash is Plymouth *ceratopsian* (quiet splash) — logo.png is
+# the swirl + "debian 13" in the bottom-left. Keep the Debian script (LUKS
+# password widgets) but swap the art.
+PLY_SRC=/usr/share/marvinos/plymouth
+if [[ -d "${PLY_SRC}" ]]; then
+  for dest in \
+    /usr/share/plymouth/themes/ceratopsian \
+    /usr/share/plymouth/themes/debian-theme
+  do
+    [[ -d "${dest}" ]] || continue
+    for f in logo.png debian.png frill.png glow.png; do
+      [[ -f "${PLY_SRC}/${f}" ]] || continue
+      cp -f "${PLY_SRC}/${f}" "${dest}/${f}"
+    done
+  done
+  # Other desktop-base plymouth themes still ship debian.png wordmarks.
+  while IFS= read -r -d '' f; do
+    cp -f "${PLY_SRC}/debian.png" "${f}" || true
+  done < <(find /usr/share/plymouth/themes -type f \( -name 'debian.png' -o -name 'debian_logo.png' \) -print0 2>/dev/null)
+fi
+
+# Drop unused Calamares Debian branding tree if present (live uses marvinos).
+rm -rf /etc/calamares/branding/debian 2>/dev/null || true
+
+# --- Kill Debian 13 / ceratopsian login + wallpaper art (swirl + "debian 13").
+# GDM and desktop-base alternatives still serve those by default.
+MARVINOS_LOGIN_SVG=/usr/share/backgrounds/marvinos/login-background.svg
+MARVINOS_LOGIN_PNG=/usr/share/backgrounds/marvinos/login-background.png
+MARVINOS_WP_SVG=/usr/share/backgrounds/marvinos/wallpaper-1920x1080.svg
+MARVINOS_WP_PNG=/usr/share/backgrounds/marvinos/marvinos-default.png
+if [[ -f "${MARVINOS_LOGIN_SVG}" ]] && command -v update-alternatives >/dev/null 2>&1; then
+  update-alternatives --install \
+    /usr/share/images/desktop-base/login-background.svg \
+    desktop-login-background \
+    "${MARVINOS_LOGIN_SVG}" 100 || true
+  update-alternatives --set desktop-login-background "${MARVINOS_LOGIN_SVG}" 2>/dev/null || true
+fi
+if [[ -f "${MARVINOS_WP_SVG}" ]] && command -v update-alternatives >/dev/null 2>&1; then
+  update-alternatives --install \
+    /usr/share/images/desktop-base/desktop-background \
+    desktop-background \
+    "${MARVINOS_WP_SVG}" 100 || true
+  update-alternatives --set desktop-background "${MARVINOS_WP_SVG}" 2>/dev/null || true
+fi
+# Overwrite theme login/wallpaper files that still embed the Debian swirl wordmark.
+if [[ -f "${MARVINOS_LOGIN_SVG}" ]]; then
+  while IFS= read -r -d '' f; do
+    cp -f "${MARVINOS_LOGIN_SVG}" "${f}" || true
+  done < <(find /usr/share/desktop-base -type f \( \
+      -name 'background.svg' -o -name 'background-nologo.svg' \
+      -o -path '*/login/background.svg' \
+    \) -print0 2>/dev/null)
+fi
+if [[ -f "${MARVINOS_WP_PNG}" ]]; then
+  while IFS= read -r -d '' f; do
+    # Raster theme wallpapers / grub splash-sized PNGs that show debian branding
+    case "${f}" in
+      */grub/*.png|*/wallpaper/*|*/contents/images/*)
+        cp -f "${MARVINOS_WP_PNG}" "${f}" 2>/dev/null || true
+        ;;
+    esac
+  done < <(find /usr/share/desktop-base -type f -name '*.png' \
+    \( -path '*/wallpaper/*' -o -path '*/grub/*' -o -path '*/contents/images/*' \) \
+    -print0 2>/dev/null)
+fi
+# GDM greeter: force MarvinOS wallpaper (system db for gdm user).
+mkdir -p /etc/dconf/db/gdm.d /etc/dconf/profile
+if [[ ! -f /etc/dconf/profile/gdm ]]; then
+  cat >/etc/dconf/profile/gdm <<'EOF'
+user-db:user
+system-db:gdm
+file-db:/usr/share/gdm/greeter-dconf-defaults
+EOF
+fi
+cat >/etc/dconf/db/gdm.d/01-marvinos-background <<EOF
+[org/gnome/desktop/background]
+picture-uri='file://${MARVINOS_LOGIN_PNG}'
+picture-uri-dark='file://${MARVINOS_LOGIN_PNG}'
+picture-options='zoom'
+
+[org/gnome/desktop/screensaver]
+picture-uri='file://${MARVINOS_LOGIN_PNG}'
+EOF
+# Keep greeter logo on MarvinOS vendor mark (not debian swirl wordmark).
+if [[ -f /etc/gdm3/greeter.dconf-defaults ]]; then
+  sed -i "s|^#\\?logo=.*|logo='/usr/share/images/vendor-logos/logo-text-version-64.png'|" \
+    /etc/gdm3/greeter.dconf-defaults 2>/dev/null || true
+  if ! grep -q "^logo=" /etc/gdm3/greeter.dconf-defaults 2>/dev/null; then
+    printf "\n[org/gnome/login-screen]\nlogo='/usr/share/images/vendor-logos/logo-text-version-64.png'\n" \
+      >>/etc/gdm3/greeter.dconf-defaults
+  fi
+fi
+
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
+  gtk-update-icon-cache -f /usr/share/icons/desktop-base 2>/dev/null || true
+fi
+if command -v dconf >/dev/null 2>&1; then
+  dconf update 2>/dev/null || true
+fi
+
+# Ensure we are not left on a broken custom Plymouth theme from a prior build.
+if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+  cur="$(plymouth-set-default-theme 2>/dev/null || true)"
+  if [[ "${cur}" == "marvinos" ]]; then
+    plymouth-set-default-theme -R spinner 2>/dev/null \
+      || plymouth-set-default-theme spinner 2>/dev/null \
+      || plymouth-set-default-theme -R details 2>/dev/null \
+      || true
+  fi
+fi
+
+# Plymouth assets above are on the squashfs only until initramfs is rebuilt.
+# Live boot splash reads logo.png from /live/initrd.img — without a real
+# update-initramfs here (or in 0950), the ISO keeps stock "debian 13".
+# Prefer the real binary: after 0926, /usr/sbin/update-initramfs is our
+# live no-op wrapper (no LUKS crypttab in the build chroot).
+_marvinos_rebuild_initramfs() {
+  local real=""
+  for real in \
+    /usr/sbin/update-initramfs.orig.initramfs-tools \
+    /usr/sbin/update-initramfs.orig
+  do
+    if [[ -x "${real}" ]]; then
+      echo "marvinos: rebuilding initramfs via ${real} (plymouth art)"
+      "${real}" -u || return 1
+      return 0
+    fi
+  done
+  if [[ -x /usr/sbin/update-initramfs ]]; then
+    echo "marvinos: rebuilding initramfs via update-initramfs (no .orig found)"
+    /usr/sbin/update-initramfs -u || return 1
+    return 0
+  fi
+  echo "marvinos: WARNING no update-initramfs binary; live splash may keep Debian art" >&2
+  return 1
+}
+_marvinos_rebuild_initramfs || true
+
+echo "MarvinOS branding hook done"

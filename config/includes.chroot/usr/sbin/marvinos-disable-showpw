@@ -1,0 +1,7 @@
+#!/bin/bash
+# Disable LUKS show-password Qt helper before Calamares exec jobs.
+# Always exit 0 — never fail the install.
+mkdir -p /run
+: >/run/marvinos-showpw.disable
+: >/tmp/marvinos-showpw.disable
+exit 0

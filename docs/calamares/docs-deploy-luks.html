@@ -1,0 +1,608 @@
+<!doctype html>
+<!--
+  Minimal Mistakes Jekyll Theme 4.21.0 by Michael Rose
+  Copyright 2013-2020 Michael Rose - mademistakes.com | @mmistakes
+  Free for personal and commercial use under the MIT license
+  https://github.com/mmistakes/minimal-mistakes/blob/master/LICENSE
+-->
+<html lang="en" class="no-js">
+  <head>
+    <meta charset="utf-8">
+
+<!-- begin _includes/seo.html --><title>LUKS - Calamares</title>
+<meta name="description" content="The idea of Calamares arose from a desire of several independent Linux distributions to come together and work on a shared system installer. Instead of everyone working on their own implementation and forking forks of forks, why not work together on something that can be used by many?">
+
+
+
+<meta property="og:type" content="article">
+<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content="Calamares">
+<meta property="og:title" content="LUKS">
+<meta property="og:url" content="http://localhost:4000/docs/deploy-luks/">
+
+
+  <meta property="og:description" content="The idea of Calamares arose from a desire of several independent Linux distributions to come together and work on a shared system installer. Instead of everyone working on their own implementation and forking forks of forks, why not work together on something that can be used by many?">
+
+
+
+  <meta property="og:image" content="http://localhost:4000/images/banner.webp">
+
+
+
+
+
+  <meta property="article:published_time" content="2026-03-14T17:39:23+01:00">
+
+
+
+  <meta property="article:modified_time" content="2025-04-17T00:00:00+02:00">
+
+
+
+  
+
+  
+
+
+<link rel="canonical" href="http://localhost:4000/docs/deploy-luks/">
+
+
+
+
+<script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    
+      "@type": "Person",
+      "name": "Calamares",
+      "url": "http://localhost:4000/"
+    
+  }
+</script>
+
+
+
+
+
+
+<!-- end _includes/seo.html -->
+
+
+<link href="/feed.xml" type="application/atom+xml" rel="alternate" title="Calamares Feed">
+
+<!-- https://t.co/dKP3o1e -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<script>
+  document.documentElement.className = document.documentElement.className.replace(/\bno-js\b/g, '') + ' js ';
+</script>
+
+<!-- For all browsers -->
+<link rel="stylesheet" href="/assets/css/main.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@5/css/all.min.css">
+
+<!--[if IE]>
+  <style>
+    /* old IE unsupported flexbox fixes */
+    .greedy-nav .site-title {
+      padding-right: 3em;
+    }
+    .greedy-nav button {
+      position: absolute;
+      top: 0;
+      right: 0;
+      height: 100%;
+    }
+  </style>
+<![endif]-->
+
+
+
+    <!-- start custom head snippets -->
+
+<!-- insert favicons. use https://realfavicongenerator.net/ -->
+
+<!-- end custom head snippets -->
+
+  </head>
+
+  <body class="layout--single">
+    <nav class="skip-links">
+  <h2 class="screen-reader-text">Skip links</h2>
+  <ul>
+    <li><a href="#site-nav" class="screen-reader-shortcut">Skip to primary navigation</a></li>
+    <li><a href="#main" class="screen-reader-shortcut">Skip to content</a></li>
+    <li><a href="#footer" class="screen-reader-shortcut">Skip to footer</a></li>
+  </ul>
+</nav>
+
+    <!--[if lt IE 9]>
+<div class="notice--danger align-center" style="margin: 0;">You are using an <strong>outdated</strong> browser. Please <a href="https://browsehappy.com/">upgrade your browser</a> to improve your experience.</div>
+<![endif]-->
+
+    
+
+<div class="masthead">
+  <div class="masthead__inner-wrap">
+    <div class="masthead__menu">
+      <nav id="site-nav" class="greedy-nav">
+        
+          <a class="site-logo" href="/"><img src="https://raw.githubusercontent.com/calamares/calamares/calamares/src/branding/default/squid.png" alt=""></a>
+        
+        <a class="site-title" href="/">
+          Calamares
+          <span class="site-subtitle">The universal installer framework</span>
+        </a>
+        <ul class="visible-links"><li class="masthead__menu-item">
+              <a href="/news/"><i class='fas fa-newspaper'></i> News</a>
+            </li><li class="masthead__menu-item">
+              <a href="/about/"><i class='fas fa-sitemap'></i> About</a>
+            </li><li class="masthead__menu-item">
+              <a href="https://codeberg.org/Calamares/calamares"><i class='fas fa-code'></i> Code</a>
+            </li><li class="masthead__menu-item">
+              <a href="/issues/"><i class='fas fa-bug'></i> Issues</a>
+            </li><li class="masthead__menu-item">
+              <a href="/docs/documentation/"><i class='fas fa-graduation-cap'></i> Docs</a>
+            </li><li class="masthead__menu-item">
+              <a href="/guide/users-guide/"><i class='fas fa-book'></i> Guide</a>
+            </li></ul>
+        
+        <button class="greedy-nav__toggle hidden" type="button">
+          <span class="visually-hidden">Toggle menu</span>
+          <div class="navicon"></div>
+        </button>
+        <ul class="hidden-links hidden"></ul>
+      </nav>
+    </div>
+  </div>
+</div>
+
+
+    <div class="initial-content">
+      
+  
+
+
+
+
+
+
+
+<div class="page__hero--overlay"
+  style="background-color: #000; background-image: linear-gradient(rgba(0, 0, 0, 0.8), rgba(0, 0, 0, 0.8)), url('/images/banner.webp');"
+>
+  
+    <div class="wrapper">
+      <h1 id="page-title" class="page__title" itemprop="headline">
+        
+          LUKS
+
+        
+      </h1>
+      
+        <p class="page__lead">
+</p>
+      
+      
+
+
+      
+      
+    </div>
+  
+  
+</div>
+
+
+
+
+
+<div id="main" role="main">
+  
+  <div class="sidebar sticky">
+  
+  
+    
+      
+      
+      
+      
+    
+    
+      
+
+<nav class="nav__list">
+  
+  <input id="ac-toc" name="accordion-toc" type="checkbox" />
+  <label for="ac-toc">Toggle menu</label>
+  <ul class="nav__items">
+    
+      <li>
+        
+          <span class="nav__sub-title">Getting Started</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/documentation/">Documentation</a></li>
+          
+        </ul>
+        
+      </li>
+    
+      <li>
+        
+          <span class="nav__sub-title">Deploy</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/deploy-guide">Guide</a></li>
+          
+            <li><a href="/docs/deploy-issues">Known Issues</a></li>
+          
+            <li><a href="/docs/deploy-configuration">Configuration</a></li>
+          
+            <li><a href="/docs/deploy-oem">OEM Mode</a></li>
+          
+            <li><a href="/docs/deploy-appimage">Appimage</a></li>
+          
+            <li><a href="/docs/deploy-luks">LUKS</a></li>
+          
+        </ul>
+        
+      </li>
+    
+      <li>
+        
+          <span class="nav__sub-title">Develop</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/develop-guide">Guide</a></li>
+          
+            <li><a href="/docs/develop-code">Code</a></li>
+          
+            <li><a href="/docs/develop-github">Codeberg</a></li>
+          
+            <li><a href="/docs/develop-design">Design</a></li>
+          
+            <li><a href="/docs/develop-globalstorage">Global Storage</a></li>
+          
+            <li><a href="/docs/deveop-modules">Modules</a></li>
+          
+        </ul>
+        
+      </li>
+    
+      <li>
+        
+          <span class="nav__sub-title">Test and Translate</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/test-guide">Tester's Guide</a></li>
+          
+            <li><a href="/docs/translate-guide">Translator's Guide</a></li>
+          
+        </ul>
+        
+      </li>
+    
+  </ul>
+</nav>
+
+    
+  
+  </div>
+
+
+
+  <article class="page" itemscope itemtype="https://schema.org/CreativeWork">
+    <meta itemprop="headline" content="LUKS">
+    <meta itemprop="description" content="">
+    <meta itemprop="datePublished" content="2026-03-14T17:39:23+01:00">
+    <meta itemprop="dateModified" content="2025-04-17T00:00:00+02:00">
+
+    <div class="page__inner-wrap">
+      
+
+      <section class="page__content" itemprop="text">
+        
+          <aside class="sidebar__right ">
+            <nav class="toc">
+              <header><h4 class="nav__title"><i class="fas fa-file-alt"></i> On this page</h4></header>
+              <ul class="toc__menu">
+  <li><a href="#dependencies">Dependencies</a></li>
+  <li><a href="#configuring-calamares-for-full-disk-encryption">Configuring Calamares for full disk encryption</a>
+    <ul>
+      <li><a href="#mkinitcpio-eg-arch-linux">mkinitcpio (e.g., Arch Linux)</a></li>
+      <li><a href="#update-initramfs-from-initramfs-tools-debian-and-derivatives">update-initramfs from initramfs-tools (Debian and derivatives)</a></li>
+      <li><a href="#dracut-eg-fedora-opensuse">dracut (e.g., Fedora, OpenSUSE)</a></li>
+      <li><a href="#other-initramfs-management-systems">Other initramfs management systems</a></li>
+    </ul>
+  </li>
+  <li><a href="#technical-details-about-full-disk-encryption-support-in-calamares">Technical details about full disk encryption support in Calamares</a>
+    <ul>
+      <li><a href="#luksbootkeyfile">luksbootkeyfile</a></li>
+      <li><a href="#luksopenswaphookcfg">luksopenswaphookcfg</a></li>
+      <li><a href="#initramfscfg">initramfscfg</a></li>
+      <li><a href="#dracutlukscfg">dracutlukscfg</a></li>
+    </ul>
+  </li>
+</ul>
+
+            </nav>
+          </aside>
+        
+        <h1 id="dependencies">Dependencies</h1>
+
+<p>In order for the full disk encryption feature to work, the following is needed on the live system:</p>
+<ul>
+  <li>Calamares 2.3 or later (depending on your initramfs generator, a more recent version may be required, see the instructions below);</li>
+  <li>KPMcore 2.2 or later;</li>
+  <li><code class="language-plaintext highlighter-rouge">cryptsetup</code> 1.7 or later;</li>
+  <li>GRUB 2 (2.02-beta2 known to work) - see warning below.</li>
+</ul>
+
+<p>Additionally, the following must be present inside the image that ends up as your rootfs:</p>
+<ul>
+  <li>an initramfs management solution, like <code class="language-plaintext highlighter-rouge">mkinitcpio</code> (see the instructions below for a list of currently supported ones);</li>
+  <li>in order to support resume from suspend-to-disk with encrypted swap, a custom initramfs hook that will unlock the swap partition early, like <a href="https://aur.archlinux.org/packages/mkinitcpio-openswap/"><code class="language-plaintext highlighter-rouge">mkinitcpio-openswap</code></a> (unless this is handled directly by your initramfs management solution).</li>
+</ul>
+
+<p><strong>WARNING:</strong> while the Calamares bootloader module supports systemd-boot (formerly gummiboot), it does not support systemd-boot with the full disk encryption feature. Unlike GRUB 2, systemd-boot cannot perform boot loader encryption (i.e. early disk unlocking on boot loader startup), making <em>full</em> disk encryption impossible and potentially allowing for an additional attack vector. Some distributions report that LUKS installs work even with systemd-boot, and this is fine, but this approach requires additional deployment effort and may result in a less secure system. For this reason, the Calamares team does not recommend it.</p>
+
+<h1 id="configuring-calamares-for-full-disk-encryption">Configuring Calamares for full disk encryption</h1>
+
+<p>Check whether you have all the dependencies listed above (as well as all the usual Calamares dependencies), then proceed as described below, depending on your initramfs management system:</p>
+
+<h2 id="mkinitcpio-eg-arch-linux"><code class="language-plaintext highlighter-rouge">mkinitcpio</code> (e.g., Arch Linux)</h2>
+
+<p>If your system has <code class="language-plaintext highlighter-rouge">mkinitcpio</code>:</p>
+
+<ul>
+  <li>use Calamares 2.3 or later,</li>
+  <li>deploy the <code class="language-plaintext highlighter-rouge">mkinitcpio-openswap</code> package to your rootfs image,</li>
+  <li>uncomment the <code class="language-plaintext highlighter-rouge">luksbootkeyfile</code> and <code class="language-plaintext highlighter-rouge">luksopenswaphookcfg</code> modules in <code class="language-plaintext highlighter-rouge">settings.conf</code>.</li>
+  <li>uncomment the <code class="language-plaintext highlighter-rouge">grubcfg</code> modules in <code class="language-plaintext highlighter-rouge">settings.conf</code>.</li>
+  <li>add <code class="language-plaintext highlighter-rouge">GRUB_ENABLE_CRYPTODISK: true</code> to the <code class="language-plaintext highlighter-rouge">defaults</code> section of <code class="language-plaintext highlighter-rouge">grubcfg.conf</code>.</li>
+</ul>
+
+<h2 id="update-initramfs-from-initramfs-tools-debian-and-derivatives"><code class="language-plaintext highlighter-rouge">update-initramfs</code> from <code class="language-plaintext highlighter-rouge">initramfs-tools</code> (Debian and derivatives)</h2>
+
+<p>If your system has <code class="language-plaintext highlighter-rouge">update-initramfs</code> from the Debian <code class="language-plaintext highlighter-rouge">initramfs-tools</code>:</p>
+
+<ul>
+  <li>use Calamares 2.4.3 or later,</li>
+  <li>uncomment the <code class="language-plaintext highlighter-rouge">luksbootkeyfile</code> module in <code class="language-plaintext highlighter-rouge">settings.conf</code>,</li>
+  <li>add the <code class="language-plaintext highlighter-rouge">initramfscfg</code> module to <code class="language-plaintext highlighter-rouge">settings.conf</code> (after <code class="language-plaintext highlighter-rouge">mount</code>, but before <code class="language-plaintext highlighter-rouge">initramfs</code>),</li>
+  <li>uncomment the <code class="language-plaintext highlighter-rouge">grubcfg</code> modules in <code class="language-plaintext highlighter-rouge">settings.conf</code>.</li>
+  <li>add <code class="language-plaintext highlighter-rouge">GRUB_ENABLE_CRYPTODISK: true</code> to the <code class="language-plaintext highlighter-rouge">defaults</code> section of <code class="language-plaintext highlighter-rouge">grubcfg.conf</code>.</li>
+  <li>in <code class="language-plaintext highlighter-rouge">fstab.conf</code>, change the <code class="language-plaintext highlighter-rouge">crypttabOptions</code> line as documented in the comments in the file (the <code class="language-plaintext highlighter-rouge">initramfs-tools</code> will otherwise completely ignore the keyfile), i.e., to:
+    <div class="language-yaml highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="na">crypttabOptions</span><span class="pi">:</span> <span class="s">luks,keyscript=/bin/cat</span>
+</code></pre></div>    </div>
+  </li>
+  <li>in Debian-live-based distros, configure the <code class="language-plaintext highlighter-rouge">packages</code> module to remove <code class="language-plaintext highlighter-rouge">^live-*</code> packages so that <code class="language-plaintext highlighter-rouge">update-initramfs</code> can run properly, otherwise the initramfs hook will never run. The following packages.conf should suffice:
+```yaml
+backend: apt</li>
+</ul>
+
+<p>operations:
+    - remove:
+        - ‘^live-*’
+```</p>
+<ul>
+  <li>unlocking swap on resume is <strong>not</strong> supported yet.</li>
+</ul>
+
+<h2 id="dracut-eg-fedora-opensuse"><code class="language-plaintext highlighter-rouge">dracut</code> (e.g., Fedora, OpenSUSE)</h2>
+
+<p>If your system has the <code class="language-plaintext highlighter-rouge">dracut</code> initramfs management system:</p>
+
+<ul>
+  <li>use Calamares 2.4.3 or later,</li>
+  <li>uncomment the <code class="language-plaintext highlighter-rouge">luksbootkeyfile</code> and <code class="language-plaintext highlighter-rouge">dracutlukscfg</code> modules in <code class="language-plaintext highlighter-rouge">settings.conf</code>.</li>
+  <li>uncomment the <code class="language-plaintext highlighter-rouge">grubcfg</code> modules in <code class="language-plaintext highlighter-rouge">settings.conf</code>.</li>
+  <li>add <code class="language-plaintext highlighter-rouge">GRUB_ENABLE_CRYPTODISK: true</code> to the <code class="language-plaintext highlighter-rouge">defaults</code> section of <code class="language-plaintext highlighter-rouge">grubcfg.conf</code>.</li>
+</ul>
+
+<p>Caveats:</p>
+<ul>
+  <li>We were unable to test resuming from encrypted swap because resuming from hibernation did not even work for us in the unencrypted case. There should be no special hook (such as <code class="language-plaintext highlighter-rouge">mkinitcpio-openswap</code>) needed with <code class="language-plaintext highlighter-rouge">dracut</code>, and we already write the required configuration setting, but it is currently <strong>not</strong> working for us because resuming was just generally broken in our testing.</li>
+  <li>With older versions of <code class="language-plaintext highlighter-rouge">systemd</code>, there may be issues with multiple encrypted partitions (i.e., if you use manual partitioning and create separate partitions, e.g., for <code class="language-plaintext highlighter-rouge">/</code> and <code class="language-plaintext highlighter-rouge">/home</code>). We know that <code class="language-plaintext highlighter-rouge">systemd</code> 226 does the right thing (as do the newer versions that Fedora ships), whereas <code class="language-plaintext highlighter-rouge">systemd</code> 216 somehow interprets the <code class="language-plaintext highlighter-rouge">rd.luks.uuid</code> parameters (intended only for <code class="language-plaintext highlighter-rouge">dracut</code>) for itself (contrary to what the documentation states). We have not tested intermediate versions. The result is that with such old <code class="language-plaintext highlighter-rouge">systemd</code> versions, the partitions beyond <code class="language-plaintext highlighter-rouge">/</code> (e.g., the <code class="language-plaintext highlighter-rouge">/home</code> partition) are not automatically unlocked using the keyfile and you eventually get prompted for a passphrase. This is fixed in more recent versions of <code class="language-plaintext highlighter-rouge">systemd</code> (at least 226 or later), so upgrading is strongly recommended.</li>
+  <li>You may also be running into issues (especially, but not necessarily, with multiple encrypted partitions) if you use the <code class="language-plaintext highlighter-rouge">hostonly="no"</code> setting. We tried hard to support this mode, and it worked in our tests, but the <code class="language-plaintext highlighter-rouge">hostonly="no"</code> mode is not designed by the <code class="language-plaintext highlighter-rouge">dracut</code> developers to support system-specific configuration (such as <code class="language-plaintext highlighter-rouge">/etc/crypttab</code>), so we are actually working around the intended purpose of that mode. So use it at your own risk.</li>
+</ul>
+
+<h2 id="other-initramfs-management-systems">Other initramfs management systems</h2>
+
+<p>Unfortunately, if you are not using one of the above, already supported initramfs management systems, there is some more deployment work to do on your end. You will probably want to read the technical details below, but the basic steps are:</p>
+
+<ul>
+  <li>Be sure to <strong>add the <code class="language-plaintext highlighter-rouge">luksbootkeyfile</code> module</strong>, which is common to all initramfs management systems, to your main <code class="language-plaintext highlighter-rouge">exec</code> phase in <code class="language-plaintext highlighter-rouge">settings.conf</code>, after <code class="language-plaintext highlighter-rouge">mount</code> but before whatever module you are using to set up your initramfs configuration and build the image.</li>
+  <li>You will need to configure your initramfs generator to include the keyfile <code class="language-plaintext highlighter-rouge">/crypto_keyfile.bin</code> (written by the above) in the initramfs. You may also have to explicitly tell it to enable LUKS support and/or to include <code class="language-plaintext highlighter-rouge">/etc/crypttab</code>. (See the <code class="language-plaintext highlighter-rouge">mkinitcpiocfg</code>, <code class="language-plaintext highlighter-rouge">initramfscfg</code> and <code class="language-plaintext highlighter-rouge">dracutlukscfg</code> modules for examples of how this is done in different initramfs management systems.)</li>
+  <li>For resuming from an encrypted swap partition to work, you will probably need a hook such as <code class="language-plaintext highlighter-rouge">mkinitcpio-openswap</code> and to enable it in the configuration (as the <code class="language-plaintext highlighter-rouge">luksopenswaphookcfg</code> module does for <code class="language-plaintext highlighter-rouge">mkinitcpio-openswap</code>). This is highly dependent on the individual initramfs management system, so please refer to its documentation.</li>
+  <li>uncomment the <code class="language-plaintext highlighter-rouge">grubcfg</code> modules in <code class="language-plaintext highlighter-rouge">settings.conf</code>.</li>
+  <li>add <code class="language-plaintext highlighter-rouge">GRUB_ENABLE_CRYPTODISK: true</code> to the <code class="language-plaintext highlighter-rouge">defaults</code> section of <code class="language-plaintext highlighter-rouge">grubcfg.conf</code>.</li>
+</ul>
+
+<h1 id="technical-details-about-full-disk-encryption-support-in-calamares">Technical details about full disk encryption support in Calamares</h1>
+
+<p>The following modules are used for LUKS full disk encryption support:</p>
+
+<h2 id="luksbootkeyfile"><code class="language-plaintext highlighter-rouge">luksbootkeyfile</code></h2>
+
+<ul>
+  <li>Used with: all initramfs generators</li>
+</ul>
+
+<p>This module creates a LUKS keyfile in the rootfs and registers it with all LUKS devices that were set up in the current Calamares session. The keyfile is then integrated into the initramfs by the <code class="language-plaintext highlighter-rouge">initcpio</code> (or equivalent) module, and is then used by GRUB to unlock the root and swap partitions.</p>
+
+<p>Please note that this approach is secure and comfortable as long as the initramfs image lives on an encrypted partition, and it is made possible by the GRUB 2 boot loader encryption feature - GRUB 2 prompts for the passphrase once and never again, because further unlocking is done with the keyfile.</p>
+
+<p>If you use the <code class="language-plaintext highlighter-rouge">initcpiocfg</code> and <code class="language-plaintext highlighter-rouge">initcpio</code> modules, or the <code class="language-plaintext highlighter-rouge">initramfscfg</code> and <code class="language-plaintext highlighter-rouge">initramfs</code> modules, or the <code class="language-plaintext highlighter-rouge">dracutlukscfg</code> and <code class="language-plaintext highlighter-rouge">dracut</code> modules, shipped with Calamares, no further action is needed to set up the keyfile. If you use a custom module instead of <code class="language-plaintext highlighter-rouge">initcpiocfg</code>/<code class="language-plaintext highlighter-rouge">initcpio</code>, make sure that your solution copies the file <code class="language-plaintext highlighter-rouge">/crypto_keyfile.bin</code> (previously created by <code class="language-plaintext highlighter-rouge">luksbootkeyfile</code>) into your initramfs.</p>
+
+<h2 id="luksopenswaphookcfg"><code class="language-plaintext highlighter-rouge">luksopenswaphookcfg</code></h2>
+
+<ul>
+  <li>Used with: <code class="language-plaintext highlighter-rouge">mkinitcpio</code></li>
+</ul>
+
+<p>Calamares ships the <code class="language-plaintext highlighter-rouge">luksopenswaphookcfg</code> module, whose goal is to write the configuration file for the <code class="language-plaintext highlighter-rouge">openswap</code> hook for <code class="language-plaintext highlighter-rouge">mkinitcpio</code>. Unfortunately, this bit is distribution-specific, and it will only work on systems that use <code class="language-plaintext highlighter-rouge">mkinitcpio</code> (mostly Arch Linux related systems).</p>
+
+<p>If you have such a system, simply <strong>add the <code class="language-plaintext highlighter-rouge">luksopenswaphookcfg</code> module</strong> to your main <code class="language-plaintext highlighter-rouge">exec</code> phase in <code class="language-plaintext highlighter-rouge">settings.conf</code>, after <code class="language-plaintext highlighter-rouge">mount</code> but before <code class="language-plaintext highlighter-rouge">initcpiocfg</code>/<code class="language-plaintext highlighter-rouge">initcpio</code>. In this case, no further action is needed (besides making sure that <code class="language-plaintext highlighter-rouge">mkinitcpio-openswap</code> is in fact available on your target rootfs image).</p>
+
+<p>If your system does not use <code class="language-plaintext highlighter-rouge">mkinitcpio</code>, you will need to roll out a custom solution. In this case, the Calamares team would be happy to assist and accept pull requests to merge such a solution upsteam (feel free to reach out to us via chat or GitHub issues). Generally, what you need to provide is:</p>
+
+<ol>
+  <li>
+    <p>a hook or script for your initramfs builder mechanism, with the goal of LUKS-unlocking inside the initramfs not just the root partition but also the swap partition, using the keyfile that <code class="language-plaintext highlighter-rouge">luksbootkeyfile</code> generated and that you had previously told your initramfs builder to bake into the initramfs (this component is <code class="language-plaintext highlighter-rouge">mkinitcpio-openswap</code> in the <code class="language-plaintext highlighter-rouge">mkinitcpio</code> world);</p>
+  </li>
+  <li>
+    <p>a Calamares module, likely written in Python, or possibly even just a patch for the existing <code class="language-plaintext highlighter-rouge">luksopenswaphookcfg</code> module, that will write the relevant configuration file which tells your (1) initramfs hook or script where to find the swap partition, how to call it once it’s unlocked, and how to unlock it.</p>
+  </li>
+</ol>
+
+<p>See <a href="https://wiki.archlinux.org/index.php/Dm-crypt/Swap_encryption#mkinitcpio_hook">Swap encryption on Arch Wiki</a> for more information on early swap partition unlocking techniques.</p>
+
+<h2 id="initramfscfg"><code class="language-plaintext highlighter-rouge">initramfscfg</code></h2>
+
+<ul>
+  <li>Used with: Debian <code class="language-plaintext highlighter-rouge">initramfs-tools</code></li>
+</ul>
+
+<p>This module handles the pre-configuration of the <code class="language-plaintext highlighter-rouge">update-initramfs</code> tool (which is then actually run in the <code class="language-plaintext highlighter-rouge">initramfs</code> module). When LUKS full disk encryption is enabled, this module will install an <code class="language-plaintext highlighter-rouge">initramfs-tools</code> hook that copies the keyfile from the <code class="language-plaintext highlighter-rouge">luksbootkeyfile</code> module and the <code class="language-plaintext highlighter-rouge">/etc/crypttab</code> file into the initramfs that will be generated by <code class="language-plaintext highlighter-rouge">update-initramfs</code>.</p>
+
+<p>The caveat to using this module successfully in Debian-live-based distros is that the <code class="language-plaintext highlighter-rouge">packages</code> module must be configured to removed <code class="language-plaintext highlighter-rouge">^live-*</code> packages so that <code class="language-plaintext highlighter-rouge">update-initramfs</code> can run properly, otherwise the initramfs hook will never run. (See the configuration instructions above.)</p>
+
+<p>Note that this module does not currently handle swap unlocking on resume. It could either be added to this module or implemented as a separate module like <code class="language-plaintext highlighter-rouge">luksopenswaphookcfg</code> above for <code class="language-plaintext highlighter-rouge">mkinitcpio-openswap</code>.</p>
+
+<h2 id="dracutlukscfg"><code class="language-plaintext highlighter-rouge">dracutlukscfg</code></h2>
+
+<ul>
+  <li>Used with: <code class="language-plaintext highlighter-rouge">dracut</code></li>
+</ul>
+
+<p>This module handles the pre-configuration of the <code class="language-plaintext highlighter-rouge">dracut</code> tool (which is then actually run in the <code class="language-plaintext highlighter-rouge">dracut</code> module) for LUKS full disk encryption. When LUKS full disk encryption is enabled, this module will install a <code class="language-plaintext highlighter-rouge">/etc/dracut.conf.d/calamares-luks.conf</code> file with the following configuration settings:</p>
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">install_items+=" /etc/crypttab /crypto_keyfile.bin "</code>
+    <ul>
+      <li>forces including <code class="language-plaintext highlighter-rouge">/etc/crypttab</code> in the initramfs even if <code class="language-plaintext highlighter-rouge">hostonly="no"</code>. If <code class="language-plaintext highlighter-rouge">hostonly="yes"</code> (the default), <code class="language-plaintext highlighter-rouge">dracut</code> automatically installs a filtered version of <code class="language-plaintext highlighter-rouge">/etc/crypttab</code> with exactly the devices it needs, and ignores the <code class="language-plaintext highlighter-rouge">install_items</code> entry for it. But if <code class="language-plaintext highlighter-rouge">hostonly="no"</code>, <code class="language-plaintext highlighter-rouge">dracut</code> does not install any host-specific configuration that was not explicitly requested to be included. (In that case, the entire file is included, but it should not hurt.)</li>
+      <li>includes the keyfile <code class="language-plaintext highlighter-rouge">/crypto_keyfile.bin</code> that was written by the <code class="language-plaintext highlighter-rouge">luksbootkeyfile</code> module in the initramfs.</li>
+    </ul>
+  </li>
+  <li><code class="language-plaintext highlighter-rouge">add_device+=" /dev/disk/by-uuid/%1 "</code> (where <code class="language-plaintext highlighter-rouge">%1</code> is the UUID of the encrypted swap partition)
+    <ul>
+      <li>unlocks the swap device in the initramfs so that resuming from it should theoretically work. Unfortunately, we were unable to test this because resuming did <strong>not</strong> work for us, even in the unencrypted case.</li>
+    </ul>
+  </li>
+</ul>
+
+        
+      </section>
+
+      <footer class="page__meta">
+        
+        
+
+
+        
+  <p class="page__date"><strong><i class="fas fa-fw fa-calendar-alt" aria-hidden="true"></i> Updated:</strong> <time datetime="2025-04-17">April 17, 2025</time></p>
+
+
+      </footer>
+
+      
+
+      
+  <nav class="pagination">
+    
+      <a href="/docs/deploy-appimage/" class="pagination--pager" title="AppImage
+">Previous</a>
+    
+    
+      <a href="/docs/develop-guide/" class="pagination--pager" title="Deployer’s Guide
+">Next</a>
+    
+  </nav>
+
+    </div>
+
+    
+  </article>
+
+  
+  
+</div>
+
+    </div>
+
+    
+
+    <div id="footer" class="page__footer">
+      <footer>
+        <!-- start custom footer snippets -->
+
+<!-- end custom footer snippets -->
+        <div class="page__footer-follow">
+  <ul class="social-icons">
+    
+      <li><strong>Follow:</strong></li>
+    
+
+    
+      
+        
+      
+        
+      
+        
+          <li><a href="https://codeberg.org/Calamares/calamares" rel="nofollow noopener noreferrer" target="_blank"><i class="fas fa-code" aria-hidden="true"></i> Codeberg</a></li>
+        
+      
+        
+      
+        
+      
+        
+      
+        
+          <li><a href="https://webchat.kde.org/#/room/%23calamares:kde.org" rel="nofollow noopener noreferrer" target="_blank"><i class="far fa-comments" aria-hidden="true"></i> Matrix</a></li>
+        
+      
+    
+
+    <li><a href="/feed.xml"><i class="fas fa-fw fa-rss-square" aria-hidden="true"></i> Feed</a></li>
+  </ul>
+</div>
+
+<aside class="back_to__top">
+<a href="#site-nav"> <i class="fas fa-angle-double-up fa-2x"></i></a>
+</aside>
+
+<div class="page__footer-copyright">&copy; 2014 - 2026 . All trademarks and registered trademarks are the property of their respective owners. Calamares is a community project..</div>
+
+      </footer>
+    </div>
+
+    
+  <script src="/assets/js/main.min.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+  </body>
+</html>

@@ -1,0 +1,536 @@
+<!doctype html>
+<!--
+  Minimal Mistakes Jekyll Theme 4.21.0 by Michael Rose
+  Copyright 2013-2020 Michael Rose - mademistakes.com | @mmistakes
+  Free for personal and commercial use under the MIT license
+  https://github.com/mmistakes/minimal-mistakes/blob/master/LICENSE
+-->
+<html lang="en" class="no-js">
+  <head>
+    <meta charset="utf-8">
+
+<!-- begin _includes/seo.html --><title>Documentation - Calamares</title>
+<meta name="description" content="The idea of Calamares arose from a desire of several independent Linux distributions to come together and work on a shared system installer. Instead of everyone working on their own implementation and forking forks of forks, why not work together on something that can be used by many?">
+
+
+
+<meta property="og:type" content="article">
+<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content="Calamares">
+<meta property="og:title" content="Documentation">
+<meta property="og:url" content="http://localhost:4000/docs/documentation/">
+
+
+  <meta property="og:description" content="The idea of Calamares arose from a desire of several independent Linux distributions to come together and work on a shared system installer. Instead of everyone working on their own implementation and forking forks of forks, why not work together on something that can be used by many?">
+
+
+
+  <meta property="og:image" content="http://localhost:4000/images/banner.webp">
+
+
+
+
+
+  <meta property="article:published_time" content="2026-03-14T17:39:23+01:00">
+
+
+
+  <meta property="article:modified_time" content="2025-04-20T00:00:00+02:00">
+
+
+
+  
+
+  
+
+
+<link rel="canonical" href="http://localhost:4000/docs/documentation/">
+
+
+
+
+<script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    
+      "@type": "Person",
+      "name": "Calamares",
+      "url": "http://localhost:4000/"
+    
+  }
+</script>
+
+
+
+
+
+
+<!-- end _includes/seo.html -->
+
+
+<link href="/feed.xml" type="application/atom+xml" rel="alternate" title="Calamares Feed">
+
+<!-- https://t.co/dKP3o1e -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<script>
+  document.documentElement.className = document.documentElement.className.replace(/\bno-js\b/g, '') + ' js ';
+</script>
+
+<!-- For all browsers -->
+<link rel="stylesheet" href="/assets/css/main.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@5/css/all.min.css">
+
+<!--[if IE]>
+  <style>
+    /* old IE unsupported flexbox fixes */
+    .greedy-nav .site-title {
+      padding-right: 3em;
+    }
+    .greedy-nav button {
+      position: absolute;
+      top: 0;
+      right: 0;
+      height: 100%;
+    }
+  </style>
+<![endif]-->
+
+
+
+    <!-- start custom head snippets -->
+
+<!-- insert favicons. use https://realfavicongenerator.net/ -->
+
+<!-- end custom head snippets -->
+
+  </head>
+
+  <body class="layout--single">
+    <nav class="skip-links">
+  <h2 class="screen-reader-text">Skip links</h2>
+  <ul>
+    <li><a href="#site-nav" class="screen-reader-shortcut">Skip to primary navigation</a></li>
+    <li><a href="#main" class="screen-reader-shortcut">Skip to content</a></li>
+    <li><a href="#footer" class="screen-reader-shortcut">Skip to footer</a></li>
+  </ul>
+</nav>
+
+    <!--[if lt IE 9]>
+<div class="notice--danger align-center" style="margin: 0;">You are using an <strong>outdated</strong> browser. Please <a href="https://browsehappy.com/">upgrade your browser</a> to improve your experience.</div>
+<![endif]-->
+
+    
+
+<div class="masthead">
+  <div class="masthead__inner-wrap">
+    <div class="masthead__menu">
+      <nav id="site-nav" class="greedy-nav">
+        
+          <a class="site-logo" href="/"><img src="https://raw.githubusercontent.com/calamares/calamares/calamares/src/branding/default/squid.png" alt=""></a>
+        
+        <a class="site-title" href="/">
+          Calamares
+          <span class="site-subtitle">The universal installer framework</span>
+        </a>
+        <ul class="visible-links"><li class="masthead__menu-item">
+              <a href="/news/"><i class='fas fa-newspaper'></i> News</a>
+            </li><li class="masthead__menu-item">
+              <a href="/about/"><i class='fas fa-sitemap'></i> About</a>
+            </li><li class="masthead__menu-item">
+              <a href="https://codeberg.org/Calamares/calamares"><i class='fas fa-code'></i> Code</a>
+            </li><li class="masthead__menu-item">
+              <a href="/issues/"><i class='fas fa-bug'></i> Issues</a>
+            </li><li class="masthead__menu-item">
+              <a href="/docs/documentation/"><i class='fas fa-graduation-cap'></i> Docs</a>
+            </li><li class="masthead__menu-item">
+              <a href="/guide/users-guide/"><i class='fas fa-book'></i> Guide</a>
+            </li></ul>
+        
+        <button class="greedy-nav__toggle hidden" type="button">
+          <span class="visually-hidden">Toggle menu</span>
+          <div class="navicon"></div>
+        </button>
+        <ul class="hidden-links hidden"></ul>
+      </nav>
+    </div>
+  </div>
+</div>
+
+
+    <div class="initial-content">
+      
+  
+
+
+
+
+
+
+
+<div class="page__hero--overlay"
+  style="background-color: #000; background-image: linear-gradient(rgba(0, 0, 0, 0.8), rgba(0, 0, 0, 0.8)), url('/images/banner.webp');"
+>
+  
+    <div class="wrapper">
+      <h1 id="page-title" class="page__title" itemprop="headline">
+        
+          Documentation
+
+        
+      </h1>
+      
+        <p class="page__lead">
+</p>
+      
+      
+
+
+      
+      
+    </div>
+  
+  
+</div>
+
+
+
+
+
+<div id="main" role="main">
+  
+  <div class="sidebar sticky">
+  
+  
+    
+      
+      
+      
+      
+    
+    
+      
+
+<nav class="nav__list">
+  
+  <input id="ac-toc" name="accordion-toc" type="checkbox" />
+  <label for="ac-toc">Toggle menu</label>
+  <ul class="nav__items">
+    
+      <li>
+        
+          <span class="nav__sub-title">Getting Started</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/documentation/" class="active">Documentation</a></li>
+          
+        </ul>
+        
+      </li>
+    
+      <li>
+        
+          <span class="nav__sub-title">Deploy</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/deploy-guide">Guide</a></li>
+          
+            <li><a href="/docs/deploy-issues">Known Issues</a></li>
+          
+            <li><a href="/docs/deploy-configuration">Configuration</a></li>
+          
+            <li><a href="/docs/deploy-oem">OEM Mode</a></li>
+          
+            <li><a href="/docs/deploy-appimage">Appimage</a></li>
+          
+            <li><a href="/docs/deploy-luks">LUKS</a></li>
+          
+        </ul>
+        
+      </li>
+    
+      <li>
+        
+          <span class="nav__sub-title">Develop</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/develop-guide">Guide</a></li>
+          
+            <li><a href="/docs/develop-code">Code</a></li>
+          
+            <li><a href="/docs/develop-github">Codeberg</a></li>
+          
+            <li><a href="/docs/develop-design">Design</a></li>
+          
+            <li><a href="/docs/develop-globalstorage">Global Storage</a></li>
+          
+            <li><a href="/docs/deveop-modules">Modules</a></li>
+          
+        </ul>
+        
+      </li>
+    
+      <li>
+        
+          <span class="nav__sub-title">Test and Translate</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/test-guide">Tester's Guide</a></li>
+          
+            <li><a href="/docs/translate-guide">Translator's Guide</a></li>
+          
+        </ul>
+        
+      </li>
+    
+  </ul>
+</nav>
+
+    
+  
+  </div>
+
+
+
+  <article class="page" itemscope itemtype="https://schema.org/CreativeWork">
+    <meta itemprop="headline" content="Documentation">
+    <meta itemprop="description" content="">
+    <meta itemprop="datePublished" content="2026-03-14T17:39:23+01:00">
+    <meta itemprop="dateModified" content="2025-04-20T00:00:00+02:00">
+
+    <div class="page__inner-wrap">
+      
+
+      <section class="page__content" itemprop="text">
+        
+          <aside class="sidebar__right ">
+            <nav class="toc">
+              <header><h4 class="nav__title"><i class="fas fa-file-alt"></i> On this page</h4></header>
+              <ul class="toc__menu">
+  <li><a href="#support">Support</a></li>
+  <li><a href="#how-to-help">How to Help</a></li>
+  <li><a href="#developers-guide">Developer’s Guide</a></li>
+  <li><a href="#testers-guide">Tester’s Guide</a></li>
+  <li><a href="#deployers-guide">Deployer’s Guide</a></li>
+  <li><a href="#users-guide">User’s Guide</a></li>
+  <li><a href="#translators-guide">Translator’s Guide</a></li>
+  <li><a href="#code-of-conduct">Code of Conduct</a></li>
+</ul>
+
+            </nav>
+          </aside>
+        
+        <p><a href="https://codeberg.org/Calamares/calamares/releases"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fcodeberg.org%2Fapi%2Fv1%2Frepos%2FCalamares%2Fcalamares%2Freleases%2Flatest&amp;query=%24.tag_name&amp;style=flat&amp;label=releases" alt="Codeberg releases" /></a>
+<a href="https://travis-ci.org/calamares/calamares"><img src="https://travis-ci.org/calamares/calamares.svg?branch=calamares" alt="Travis Build Status" /></a>
+<a href="https://scan.coverity.com/projects/5389"><img src="https://scan.coverity.com/projects/5389/badge.svg" alt="Coverity Scan Build Status" /></a>
+<a href="https://codeberg.org/Calamares/calamares/src/branch/calamares/LICENSES"><img src="https://img.shields.io/github/license/calamares/calamares.svg" alt="License" /></a>
+<a href="https://codeberg.org/Calamares/calamares/issues"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fcodeberg.org%2Fapi%2Fv1%2Frepos%2FCalamares%2Fcalamares&amp;query=%24.open_issues_count&amp;suffix=%20open&amp;style=flat&amp;label=issues" alt="Issues" /></a></p>
+
+<p>The documentation is for contributors to Calamares: the translators, developers, and deployers using Calamares as a framework / application for installing a Linux system. There is also generic user documentation that applies to installing-your- system, which might be used by a distro as a basis for their own installer documentation.</p>
+
+<p class="notice--info"><strong>ProTip:</strong> Calamares is the universal installer framework.  For Calamares, universal means that Calamares can be configured for any Linux distribution to act as installer for that distribution’s ISO and memory-stick images. It does not mean that Calamares, as provided in source, can install any Linux. Users of Calamares are the people who make the distribution images, not the people who eventually install those images (although there’s a user’s guide linked above too.).</p>
+
+<h2 id="support">Support</h2>
+
+<ul>
+  <li><a href="https://codeberg.org/Calamares/calamares/issues">Bug Reports</a></li>
+  <li><a href="https://travis-ci.org/calamares/calamares">Continuous Integration</a></li>
+  <li><a href="https://webchat.kde.org/#/room/%23calamares:kde.org"><img src="https://img.shields.io/badge/Matrix-%23calamares:kde.org-blue" alt="Join us on Matrix" /></a></li>
+  <li><a href="https://kiwiirc.com/client/irc.libera.chat/#calamares"><img src="https://img.shields.io/badge/IRC-Libera.Chat%20%23calamares-green" alt="Chat on IRC" /></a></li>
+</ul>
+
+<h2 id="how-to-help">How to Help</h2>
+
+<ul>
+  <li>Send good <a href="https://codeberg.org/Calamares/calamares/issues">Bug Reports</a>
+and use <a href="https://forgejo.org/docs/latest/user/labels/">Codeberg Labels</a></li>
+  <li>Contribute <a href="https://explore.transifex.com/calamares/calamares/">Translations</a></li>
+  <li>Contribute <a href="https://codeberg.org/Calamares/calamares/">Code</a></li>
+  <li>Contribute <a href="https://codeberg.org/Calamares/website/">Documentation</a></li>
+</ul>
+
+<h2 id="developers-guide">Developer’s Guide</h2>
+
+<p>The developer’s guide contains information on
+<a href="../develop-guide#build">building</a> Calamares,
+on its
+<a href="../develop-design">design</a>,
+and <a href="../develop-guide#i18n">localization</a>.
+Much of the technical documentation is in README files in the
+source code, though, where it is much closer to the things it
+documents. Of particular interest is the <code class="language-plaintext highlighter-rouge">/ci/</code> directory, which is where things-that-are-not-Calamares-itself but related to Calamares development (like the Continuous Integration scripts, like translation tools, and development documentation) end up.</p>
+
+<ul>
+  <li><a href="../develop-code">Coding Style</a></li>
+  <li><a href="https://codeberg.org/Calamares/calamares/src/branch/calamares/ci/RELEASE.md">Release Process :clipboard:</a></li>
+</ul>
+
+<h2 id="testers-guide">Tester’s Guide</h2>
+
+<p>While developing Calamares, it needs <a href="../test-guide">testing</a> on virtual or physical machines. The Tester’s Guide provides advice on setting up test-systems. It also explains the acceptance tests that should (or might) be done on Calamares.</p>
+
+<h2 id="deployers-guide">Deployer’s Guide</h2>
+
+<p>The <a href="../deploy-guide">deployer’s guide</a> describes how to deploy
+Calamares in your distribution Live CD or other medium. This is the
+guide to read when Calamares works and runs properly on your development
+systems, and you’re ready to integrate it with the distribution’s install medium.</p>
+
+<p>(In addition there is a list of <a href="../deploy-issues">known issues</a>, common
+<a href="../deploy-configuration">configuration tips</a>  and some
+documentation on specialized topics like <a href="../deploy-luks">LUKS</a>)</p>
+
+<h2 id="users-guide">User’s Guide</h2>
+
+<p>The <a href="../guide/users-guide/">user’s guide</a> is intended to be generic instructions for
+installing with Calamares.</p>
+
+<h2 id="translators-guide">Translator’s Guide</h2>
+
+<p>You can help by <a href="https://explore.transifex.com/calamares/calamares/">translating Calamares into your own language</a>!</p>
+
+<p>There are some general translation guidelines in the
+<a href="../translate-guide">translator’s guide</a>.</p>
+
+<h2 id="code-of-conduct">Code of Conduct</h2>
+
+<p>The Calamares community – of developers, translators, and downstream (distro) users –
+aims to be courteous, professional, and inclusive. Harrassment, discriminatory
+statements and abuse are not tolerated. In general, we apply the
+<a href="https://www.kde.org/code-of-conduct/">KDE Code of Conduct</a> and the
+<a href="https://conduct.gnome.org/">GNOME Code of Conduct</a> (the
+rules of decent behavior in both communities are pretty much the same).</p>
+
+<p>This has a few consequences where the admins of the Calamares community
+will take action:</p>
+<ul>
+  <li>abusive and harrassing comments on issues and pull-requests will be removed.</li>
+  <li>off-topic and irrelevant comments on issues and pull-requests may be removed
+(off-topic comments that could be a topic in their own right, may be
+re-posted to a relevant issue though).</li>
+</ul>
+
+<p>Other considerations in comments:</p>
+<ul>
+  <li>comment on code, comment on design, ask questions about the intent of
+feature requests or pull-requests, but assume good intentions. A request
+is just a request, and “no” is just as good as “no, that’s stupid”.</li>
+  <li>English is the common language of the project. It is the first language
+of a minority of the project. Take language issues into account.</li>
+  <li>Non-English comments will probably be ignored or removed; special
+circumstances may apply.</li>
+</ul>
+
+        
+      </section>
+
+      <footer class="page__meta">
+        
+        
+
+
+        
+  <p class="page__date"><strong><i class="fas fa-fw fa-calendar-alt" aria-hidden="true"></i> Updated:</strong> <time datetime="2025-04-20">April 20, 2025</time></p>
+
+
+      </footer>
+
+      
+
+      
+  <nav class="pagination">
+    
+      <a href="#" class="pagination--pager disabled">Previous</a>
+    
+    
+      <a href="/docs/deploy-guide/" class="pagination--pager" title="Deploy Guide
+">Next</a>
+    
+  </nav>
+
+    </div>
+
+    
+  </article>
+
+  
+  
+</div>
+
+    </div>
+
+    
+
+    <div id="footer" class="page__footer">
+      <footer>
+        <!-- start custom footer snippets -->
+
+<!-- end custom footer snippets -->
+        <div class="page__footer-follow">
+  <ul class="social-icons">
+    
+      <li><strong>Follow:</strong></li>
+    
+
+    
+      
+        
+      
+        
+      
+        
+          <li><a href="https://codeberg.org/Calamares/calamares" rel="nofollow noopener noreferrer" target="_blank"><i class="fas fa-code" aria-hidden="true"></i> Codeberg</a></li>
+        
+      
+        
+      
+        
+      
+        
+      
+        
+          <li><a href="https://webchat.kde.org/#/room/%23calamares:kde.org" rel="nofollow noopener noreferrer" target="_blank"><i class="far fa-comments" aria-hidden="true"></i> Matrix</a></li>
+        
+      
+    
+
+    <li><a href="/feed.xml"><i class="fas fa-fw fa-rss-square" aria-hidden="true"></i> Feed</a></li>
+  </ul>
+</div>
+
+<aside class="back_to__top">
+<a href="#site-nav"> <i class="fas fa-angle-double-up fa-2x"></i></a>
+</aside>
+
+<div class="page__footer-copyright">&copy; 2014 - 2026 . All trademarks and registered trademarks are the property of their respective owners. Calamares is a community project..</div>
+
+      </footer>
+    </div>
+
+    
+  <script src="/assets/js/main.min.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+  </body>
+</html>

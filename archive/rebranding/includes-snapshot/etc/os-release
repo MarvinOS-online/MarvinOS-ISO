@@ -1,0 +1,10 @@
+PRETTY_NAME="MarvinOS 0.1 (paranoid)"
+NAME="MarvinOS"
+VERSION_ID="0.1"
+VERSION="0.1 (paranoid)"
+VERSION_CODENAME=paranoid
+ID=marvinos
+ID_LIKE=debian
+HOME_URL="https://marvinos.local"
+SUPPORT_URL="https://marvinos.local/support"
+BUG_REPORT_URL="https://marvinos.local/bugs"

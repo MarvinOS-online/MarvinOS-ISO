@@ -1,0 +1,6 @@
+---
+type: job
+name: marvinos-export-choices
+interface: python
+script: main.py
+noconfig: true

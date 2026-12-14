@@ -1,0 +1,42 @@
+#!/bin/sh
+set -e
+echo "Configuring Flatpak + Flathub as default app source"
+
+if ! command -v flatpak >/dev/null 2>&1; then
+  echo "flatpak not installed; skipping Flathub setup" >&2
+  exit 0
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+
+# System remote from remotes.d and/or explicit add (idempotent)
+if [ -f /etc/flatpak/remotes.d/flathub.flatpakrepo ]; then
+  flatpak remote-add --if-not-exists --system flathub /etc/flatpak/remotes.d/flathub.flatpakrepo \
+    || flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo \
+    || true
+else
+  flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
+fi
+
+# Make sure GNOME Software schemas prefer Flatpak
+if command -v glib-compile-schemas >/dev/null 2>&1; then
+  glib-compile-schemas /usr/share/glib-2.0/schemas || true
+fi
+if command -v dconf >/dev/null 2>&1; then
+  dconf update 2>/dev/null || true
+fi
+
+# Document policy for later minimal-core builds
+mkdir -p /usr/share/doc/marvinos
+cat > /usr/share/doc/marvinos/app-install-policy.txt <<'POL'
+MarvinOS application install policy
+===================================
+- Core OS components ship as Debian packages (apt).
+- End-user applications should be installed via Flatpak from Flathub.
+- GNOME Software is configured to prefer flatpak:flathub over deb.
+- Future ISO builds can shrink compile/package surface by keeping only
+  essential .debs and relying on Flatpak for the rest.
+POL
+
+flatpak remotes --system || true
+echo "Flatpak/Flathub configuration complete."

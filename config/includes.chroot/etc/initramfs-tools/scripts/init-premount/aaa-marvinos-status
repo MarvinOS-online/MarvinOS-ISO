@@ -1,0 +1,21 @@
+#!/bin/sh
+# Visible progress during early boot. QEMU/bochs often freezes the framebuffer
+# on early dmesg; console lines still help when the VT recovers, and make a
+# silent hang distinguishable from "waiting for passphrase / devices".
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case $1 in
+prereqs)
+	prereqs
+	exit 0
+	;;
+esac
+
+. /scripts/functions
+
+msg() {
+	echo "$1" >/dev/console 2>/dev/null || true
+	echo "$1" >&2 || true
+}
+
+msg "MarvinOS: init-premount — checking disks (next: LUKS unlock if encrypted)..."

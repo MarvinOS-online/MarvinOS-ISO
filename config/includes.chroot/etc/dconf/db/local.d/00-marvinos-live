@@ -1,0 +1,9 @@
+[org/gnome/shell]
+welcome-dialog-last-shown-version='999.0'
+favorite-apps=['calamares-install-marvinos.desktop', 'org.gnome.DiskUtility.desktop']
+
+[org/gnome/desktop/app-folders]
+folder-children=@as []
+
+[org/gnome/desktop/interface]
+color-scheme='prefer-dark'

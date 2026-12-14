@@ -1,0 +1,24 @@
+---
+description: Do not edit AIFS code; notes OK; rebuild .deb only when authorized
+alwaysApply: true
+---
+
+# Marvin AIFS (FASI) repo — source of truth
+
+Do **not** edit AIFS application/setup code unless the user explicitly asks.
+
+Out of bounds by default:
+
+- Changing product sources under `../fitlab-core-main` / MarvinOS-AIFS
+- Rebuilding or replacing `marvinos-desktop_*.deb` **without** user authorization
+
+Allowed always:
+
+- Read AIFS as reference
+- Append bug notes / questions to `../fitlab-core-main/AGENTS.md` for that
+  repo’s coding agent
+- Implement ISO/Calamares/overlays only in **this** `MarvinOS/` tree
+
+When the user authorizes a package rebuild (e.g. after AIFS fixed setup): you
+may build or copy `dist/marvinos-desktop_*.deb` into `vendor/` and rebuild the
+ISO. Still do not drive AIFS feature work yourself unless asked.

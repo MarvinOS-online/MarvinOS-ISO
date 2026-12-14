@@ -1,0 +1,105 @@
+#!/bin/bash
+# MarvinOS hardens Debian's helper: prefer packages already in the squashfs
+# (offline ISO). Never leave an empty ESP — fail the job if grub-install is
+# still missing after the UEFI package path.
+
+set -u
+
+CHROOT=$(mount | grep proc | grep calamares | awk '{print $3}' | sed -e "s#/proc##g")
+
+if [[ -z "${CHROOT}" || ! -d "${CHROOT}" ]]; then
+  echo "bootloader-config: could not resolve calamares chroot; skipping" >&2
+  exit 0
+fi
+
+apt_in_target() {
+  DEBIAN_FRONTEND=noninteractive chroot "$CHROOT" apt-get -y install "$@" || {
+    echo "bootloader-config: apt-get install $* failed (continuing if packages already present)" >&2
+    return 0
+  }
+}
+
+pkg_installed() {
+  chroot "$CHROOT" dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q "install ok installed"
+}
+
+# chroot PATH often lacks /usr/sbin — never use `command -v grub-install`.
+have_grub_install() {
+  [[ -x "${CHROOT}/usr/sbin/grub-install" ]] || [[ -x "${CHROOT}/usr/bin/grub-install" ]]
+}
+
+# Install luks utilities if needed.
+# Also, set secure permissions for the initramfs if we're configuring
+# full-disk-encryption. The initramfs is re-generated later in the
+# installation process so we only set the permissions snippet without
+# regenerating the initramfs right now:
+if [ "$(mount | grep "$CHROOT " | cut -c -16)" = "/dev/mapper/luks" ]; then
+    echo "UMASK=0077" > "$CHROOT/etc/initramfs-tools/conf.d/initramfs-permissions"
+    apt_in_target cryptsetup-initramfs cryptsetup keyutils
+fi
+
+echo "Running bootloader-config..."
+
+# Leave a trail on the target even if later modules abort.
+if [[ -n "${CHROOT}" && -d "${CHROOT}/boot" ]]; then
+  mkdir -p "${CHROOT}/var/log/marvinos" 2>/dev/null || true
+  {
+    echo "bootloader-config: start $(date -Is) CHROOT=${CHROOT}"
+    if have_grub_install; then
+      echo "grub-install: present at $(ls "${CHROOT}/usr/sbin/grub-install" "${CHROOT}/usr/bin/grub-install" 2>/dev/null | head -1)"
+    else
+      echo "grub-install: MISSING (checked /usr/sbin and /usr/bin)"
+    fi
+  } | tee -a "${CHROOT}/var/log/marvinos/bootloader-config.log" \
+            "${CHROOT}/boot/marvinos-bootloader-config.log" >/dev/null 2>&1 || true
+fi
+
+if [ -d /sys/firmware/efi/efivars ]; then
+    echo " * Installing grub-efi (uefi)..."
+    if pkg_installed grub-efi-amd64 || pkg_installed grub-efi; then
+        echo " * grub-efi already installed"
+    else
+        apt_in_target grub-efi grub-efi-amd64 grub-efi-amd64-bin grub2-common || true
+    fi
+    apt_in_target efibootmgr shim-signed || true
+    if ! have_grub_install; then
+        echo "bootloader-config: FATAL — grub-install missing after UEFI package install" >&2
+        echo "bootloader-config: squashfs must preseed grub-efi-amd64(+bin); offline apt cannot fetch it" >&2
+        exit 1
+    fi
+else
+    echo " * install grub... (bios)"
+    if pkg_installed grub-pc; then
+        echo " * grub-pc already installed"
+    else
+        apt_in_target grub-pc || true
+    fi
+    if ! have_grub_install; then
+        echo "bootloader-config: FATAL — grub-install missing after BIOS package install" >&2
+        exit 1
+    fi
+fi
+
+# Re-enable os-prober:
+sed -i "s/#GRUB_DISABLE_OS_PROBER=false/# OS_PROBER re-enabled by Debian Calamares installation:\nGRUB_DISABLE_OS_PROBER=false/g" "$CHROOT/etc/default/grub" || true
+# Absolute path — chroot PATH may omit /usr/sbin
+chroot "$CHROOT" /usr/sbin/update-grub || {
+  echo "bootloader-config: update-grub failed (bootloader module may still succeed)" >&2
+}
+
+# Defense in depth: if the bootloader module already ran elsewhere, fine; we
+# still refuse to leave an empty ESP when we can see it mounted.
+EFI_DIR=""
+for d in "$CHROOT/boot/efi" "$CHROOT/efi"; do
+  if [[ -d "$d" ]]; then
+    EFI_DIR="$d"
+    break
+  fi
+done
+if [[ -n "${EFI_DIR}" ]] && [[ -d /sys/firmware/efi/efivars ]]; then
+  if ! find "${EFI_DIR}" -type f \( -iname 'bootx64.efi' -o -iname 'grubx64.efi' -o -iname 'shimx64.efi' \) 2>/dev/null | grep -q .; then
+    echo "bootloader-config: ESP at ${EFI_DIR} has no boot*.efi yet (bootloader module should install)" >&2
+  fi
+fi
+
+exit 0

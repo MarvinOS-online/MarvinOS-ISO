@@ -1,0 +1,45 @@
+#!/bin/bash
+# Write a progress marker onto the target so a failed install still leaves a trail.
+# Usage: marvinos-install-mark <label>
+set +e
+LABEL="${1:-unknown}"
+TS="$(date -Is)"
+
+mark_one() {
+  local root="$1"
+  local dir="$root/var/log/marvinos"
+  mkdir -p "$dir" "$root/boot" 2>/dev/null
+  echo "$TS $LABEL" >>"$dir/install-progress.log" 2>/dev/null
+  echo "$TS $LABEL" >>"$root/boot/marvinos-install-progress.log" 2>/dev/null
+  # Also try ESP if mounted
+  if [[ -d "$root/boot/efi" ]]; then
+    echo "$TS $LABEL" >>"$root/boot/efi/marvinos-install-progress.log" 2>/dev/null
+  fi
+}
+
+# Live-host trail (survives until reboot)
+mkdir -p /var/log/marvinos /tmp
+echo "$TS $LABEL roots=$(echo /tmp/calamares-root-* /var/tmp/calamares-root-* 2>/dev/null)" \
+  >>/var/log/marvinos/install-progress.host.log 2>/dev/null
+echo "$TS $LABEL" >>/tmp/marvinos-install-progress.log 2>/dev/null
+
+# Prefer Debian/Calamares proc-mount CHROOT (same as bootloader-config)
+ch="$(mount | grep proc | grep calamares | awk '{print $3}' | sed -e 's#/proc##g' | head -1 || true)"
+if [[ -n "$ch" && -d "$ch/etc" ]]; then
+  mark_one "$ch"
+fi
+
+for d in /tmp/calamares-root-* /var/tmp/calamares-root-*; do
+  if [[ -d "$d/etc" && -d "$d/usr" ]]; then
+    mark_one "$d"
+  fi
+done
+
+# findmnt fallback (btrfs/@ etc.)
+while read -r mp; do
+  [[ -f "$mp/etc/os-release" ]] || continue
+  mark_one "$mp"
+done < <(findmnt -nlo TARGET -t btrfs,ext4 2>/dev/null | grep -E '^/(tmp|var/tmp)/' || true)
+
+exit 0
+

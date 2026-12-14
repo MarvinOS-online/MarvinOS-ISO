@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=FNOME
+Comment=MarvinOS FNOME desktop
+Exec=gnome-session
+TryExec=gnome-session
+Type=Application
+DesktopNames=GNOME
+X-GDM-SessionRegisters=true

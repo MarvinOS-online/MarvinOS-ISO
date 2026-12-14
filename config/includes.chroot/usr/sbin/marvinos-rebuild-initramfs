@@ -1,0 +1,190 @@
+#!/bin/bash
+# Safety net after Calamares initramfs job: call the real update-initramfs
+# (never the live-tools wrapper) and verify cryptroot/crypttab is non-empty.
+# Runs on the live host with dontChroot:true and target ROOT=${ROOT}.
+# Always exit 0 so we do not brick Finish; failures are in the log.
+set +e
+
+# --- always-on host trace (even when ROOT missing) ---
+mkdir -p /var/log/marvinos /tmp
+TRACE=/var/log/marvinos/hook-trace.log
+{
+  echo "==== $(date -Is) argv=($*) envROOT=${ROOT:-<unset>} pwd=$PWD cmdline=$(tr -d '\0' </proc/cmdline 2>/dev/null | head -c 120)"
+} >>"$TRACE" 2>/dev/null || true
+
+resolve_root() {
+  local cand
+  # Prefer explicit args / env (Calamares passes ${ROOT} = rootMountPoint)
+  for cand in "$1" "${ROOT:-}" "${MARVINOS_TARGET_ROOT:-}"; do
+    cand="${cand//\'/}"
+    cand="${cand//\"/}"
+    if [[ -n "$cand" && -d "$cand/etc" && -d "$cand/usr" ]]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  while read -r cand; do
+    if [[ -d "$cand/etc" && -d "$cand/usr" ]]; then
+      echo "$cand"
+      return 0
+    fi
+  done < <(find /tmp /var/tmp -maxdepth 1 -type d -name 'calamares-root-*' 2>/dev/null || true)
+  for cand in /tmp/calamares-root-* /var/tmp/calamares-root-* /tmp/calamares-*/root; do
+    if [[ -d "$cand/etc" && -d "$cand/usr" ]]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  while read -r mp; do
+    if [[ -f "$mp/etc/os-release" && -d "$mp/usr/sbin" ]]; then
+      echo "$mp"
+      return 0
+    fi
+  done < <(findmnt -nlo TARGET -t btrfs,ext4 2>/dev/null | grep -E '^/(tmp|var/tmp)/' || true)
+  if [[ -f /etc/crypttab && -f /etc/debian_version && -d /usr/sbin ]]; then
+    echo "/"
+    return 0
+  fi
+  return 1
+}
+
+
+ROOT="$(resolve_root "${1:-}" || true)"
+
+log() { echo "marvinos-rebuild-initramfs: $*" >&2; }
+
+if [[ -z "$ROOT" || ! -d "$ROOT/usr/sbin" ]]; then
+  echo "SKIP no target ROOT argv=($*)" >>"$TRACE" 2>/dev/null || true
+  log "no target ROOT; skipping"
+  exit 0
+fi
+
+LOGDIR="$ROOT/var/log/marvinos"
+mkdir -p "$LOGDIR" /var/log/marvinos
+LOG="$LOGDIR/install-initramfs.log"
+HOSTLOG=/var/log/marvinos/install-initramfs.host.log
+
+{
+  echo "================================================================"
+  echo "marvinos-rebuild-initramfs: start $(date -Is) ROOT=$ROOT"
+  echo "cmdline=$(cat /proc/cmdline 2>/dev/null)"
+  echo
+  echo "----- mounts (host view of target) -----"
+  findmnt -no SOURCE,TARGET,FSTYPE "$ROOT" "$ROOT/boot" "$ROOT/boot/efi" 2>&1 || true
+  echo
+  echo "----- /etc/crypttab -----"
+  cat -A "$ROOT/etc/crypttab" 2>&1 || echo "MISSING crypttab"
+  cp -a "$ROOT/etc/crypttab" "$LOGDIR/crypttab.at-initramfs" 2>/dev/null || true
+  echo
+  echo "----- /boot before -----"
+  ls -la --time-style=full-iso "$ROOT/boot" 2>&1 | head -40
+  ls -la --time-style=full-iso "$ROOT/boot"/initrd.img* "$ROOT/boot"/vmlinuz* 2>&1
+  echo
+  echo "----- update-initramfs linkage -----"
+  ls -la "$ROOT/usr/sbin/update-initramfs" \
+         "$ROOT/usr/sbin/update-initramfs.orig.initramfs-tools" 2>&1
+  readlink -f "$ROOT/usr/sbin/update-initramfs" 2>&1
+} | tee -a "$LOG" "$HOSTLOG"
+
+# Always prefer the real binary on the target.
+if [[ -x "$ROOT/usr/sbin/update-initramfs.orig.initramfs-tools" ]]; then
+  rm -f "$ROOT/usr/sbin/update-initramfs"
+  ln -sf update-initramfs.orig.initramfs-tools "$ROOT/usr/sbin/update-initramfs"
+  echo "forced symlink: update-initramfs -> update-initramfs.orig.initramfs-tools" \
+    | tee -a "$LOG" "$HOSTLOG"
+fi
+
+if [[ ! -x "$ROOT/usr/sbin/update-initramfs.orig.initramfs-tools" ]]; then
+  {
+    echo "ERROR: no real update-initramfs binary found on target"
+    ls -la "$ROOT/usr/sbin/update-initramfs"* 2>&1
+    echo "marvinos-rebuild-initramfs: FAILED (no binary) $(date -Is)"
+  } | tee -a "$LOG" "$HOSTLOG"
+  exit 0
+fi
+
+# Re-assert crypttab initramfs option before rebuild (fstab may have cleared it).
+/usr/sbin/marvinos-ensure-crypttab-initramfs "$ROOT" || true
+
+{
+  echo "----- running chroot update-initramfs.orig -u -k all -v -----"
+} | tee -a "$LOG" "$HOSTLOG"
+
+# Bind-mount essentials if missing (Calamares mount job usually provides them).
+need_umount=()
+for mp in proc sys dev run; do
+  if ! mountpoint -q "$ROOT/$mp" 2>/dev/null; then
+    mkdir -p "$ROOT/$mp"
+    case "$mp" in
+      proc) mount -t proc proc "$ROOT/proc" && need_umount+=("$ROOT/proc") ;;
+      sys)  mount -t sysfs sysfs "$ROOT/sys" && need_umount+=("$ROOT/sys") ;;
+      dev)  mount --bind /dev "$ROOT/dev" && need_umount+=("$ROOT/dev") ;;
+      run)  mount --bind /run "$ROOT/run" && need_umount+=("$ROOT/run") ;;
+    esac
+  fi
+done
+
+chroot "$ROOT" /usr/sbin/update-initramfs.orig.initramfs-tools -u -k all -v \
+  >>"$LOG" 2>&1
+echo "update-initramfs exit=$?" | tee -a "$LOG" "$HOSTLOG"
+
+for m in "${need_umount[@]}"; do
+  umount "$m" 2>/dev/null || true
+done
+
+{
+  echo "----- /boot after -----"
+  ls -la --time-style=full-iso "$ROOT/boot"/initrd.img* "$ROOT/boot"/vmlinuz* 2>&1
+  echo
+} | tee -a "$LOG" "$HOSTLOG"
+
+verify_crypttab_in_initrd() {
+  local img="$1"
+  local tmp
+  tmp=$(mktemp -d)
+  {
+    echo "----- inspecting $img -----"
+    if ! command -v unmkinitramfs >/dev/null 2>&1; then
+      echo "WARN: unmkinitramfs not installed; skip deep verify"
+      rm -rf "$tmp"
+      return 0
+    fi
+    unmkinitramfs "$img" "$tmp/out" 2>&1
+    local ct="$tmp/out/main/cryptroot/crypttab"
+    if [[ ! -f "$ct" ]]; then
+      ct=$(find "$tmp/out" -path '*/cryptroot/crypttab' 2>/dev/null | head -1)
+    fi
+    echo "cryptroot/crypttab path: ${ct:-NONE}"
+    if [[ -n "$ct" && -f "$ct" ]]; then
+      echo "----- cryptroot/crypttab contents -----"
+      cat -A "$ct"
+      cp -a "$ct" "$LOGDIR/initrd-cryptroot-crypttab.txt"
+      if grep -vE '^[[:space:]]*(#|$)' "$ct" | grep -q .; then
+        echo "VERIFY OK: cryptroot/crypttab has non-comment entries"
+      else
+        echo "VERIFY FAIL: cryptroot/crypttab is EMPTY"
+      fi
+    else
+      echo "VERIFY FAIL: cryptroot/crypttab missing from initrd"
+    fi
+  } | tee -a "$LOG" "$HOSTLOG"
+  rm -rf "$tmp"
+}
+
+for img in "$ROOT/boot"/initrd.img-*; do
+  [[ -f "$img" ]] || continue
+  verify_crypttab_in_initrd "$img"
+done
+
+{
+  echo "----- live packages residual -----"
+  chroot "$ROOT" dpkg -l 'live-*' 2>&1 || true
+  echo
+  echo "----- cryptsetup conf-hook -----"
+  cat "$ROOT/etc/cryptsetup-initramfs/conf-hook" 2>&1 || true
+  cat "$ROOT/etc/initramfs-tools/conf.d/cryptsetup" 2>&1 || true
+  echo
+  echo "marvinos-rebuild-initramfs: done $(date -Is)"
+} | tee -a "$LOG" "$HOSTLOG"
+
+exit 0

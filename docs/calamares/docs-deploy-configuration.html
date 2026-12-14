@@ -1,0 +1,617 @@
+<!doctype html>
+<!--
+  Minimal Mistakes Jekyll Theme 4.21.0 by Michael Rose
+  Copyright 2013-2020 Michael Rose - mademistakes.com | @mmistakes
+  Free for personal and commercial use under the MIT license
+  https://github.com/mmistakes/minimal-mistakes/blob/master/LICENSE
+-->
+<html lang="en" class="no-js">
+  <head>
+    <meta charset="utf-8">
+
+<!-- begin _includes/seo.html --><title>Configuration - Calamares</title>
+<meta name="description" content="The idea of Calamares arose from a desire of several independent Linux distributions to come together and work on a shared system installer. Instead of everyone working on their own implementation and forking forks of forks, why not work together on something that can be used by many?">
+
+
+
+<meta property="og:type" content="article">
+<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content="Calamares">
+<meta property="og:title" content="Configuration">
+<meta property="og:url" content="http://localhost:4000/docs/deploy-configuration/">
+
+
+  <meta property="og:description" content="The idea of Calamares arose from a desire of several independent Linux distributions to come together and work on a shared system installer. Instead of everyone working on their own implementation and forking forks of forks, why not work together on something that can be used by many?">
+
+
+
+  <meta property="og:image" content="http://localhost:4000/images/banner.webp">
+
+
+
+
+
+  <meta property="article:published_time" content="2026-03-14T17:39:23+01:00">
+
+
+
+  <meta property="article:modified_time" content="2025-04-17T00:00:00+02:00">
+
+
+
+  
+
+  
+
+
+<link rel="canonical" href="http://localhost:4000/docs/deploy-configuration/">
+
+
+
+
+<script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    
+      "@type": "Person",
+      "name": "Calamares",
+      "url": "http://localhost:4000/"
+    
+  }
+</script>
+
+
+
+
+
+
+<!-- end _includes/seo.html -->
+
+
+<link href="/feed.xml" type="application/atom+xml" rel="alternate" title="Calamares Feed">
+
+<!-- https://t.co/dKP3o1e -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<script>
+  document.documentElement.className = document.documentElement.className.replace(/\bno-js\b/g, '') + ' js ';
+</script>
+
+<!-- For all browsers -->
+<link rel="stylesheet" href="/assets/css/main.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@5/css/all.min.css">
+
+<!--[if IE]>
+  <style>
+    /* old IE unsupported flexbox fixes */
+    .greedy-nav .site-title {
+      padding-right: 3em;
+    }
+    .greedy-nav button {
+      position: absolute;
+      top: 0;
+      right: 0;
+      height: 100%;
+    }
+  </style>
+<![endif]-->
+
+
+
+    <!-- start custom head snippets -->
+
+<!-- insert favicons. use https://realfavicongenerator.net/ -->
+
+<!-- end custom head snippets -->
+
+  </head>
+
+  <body class="layout--single">
+    <nav class="skip-links">
+  <h2 class="screen-reader-text">Skip links</h2>
+  <ul>
+    <li><a href="#site-nav" class="screen-reader-shortcut">Skip to primary navigation</a></li>
+    <li><a href="#main" class="screen-reader-shortcut">Skip to content</a></li>
+    <li><a href="#footer" class="screen-reader-shortcut">Skip to footer</a></li>
+  </ul>
+</nav>
+
+    <!--[if lt IE 9]>
+<div class="notice--danger align-center" style="margin: 0;">You are using an <strong>outdated</strong> browser. Please <a href="https://browsehappy.com/">upgrade your browser</a> to improve your experience.</div>
+<![endif]-->
+
+    
+
+<div class="masthead">
+  <div class="masthead__inner-wrap">
+    <div class="masthead__menu">
+      <nav id="site-nav" class="greedy-nav">
+        
+          <a class="site-logo" href="/"><img src="https://raw.githubusercontent.com/calamares/calamares/calamares/src/branding/default/squid.png" alt=""></a>
+        
+        <a class="site-title" href="/">
+          Calamares
+          <span class="site-subtitle">The universal installer framework</span>
+        </a>
+        <ul class="visible-links"><li class="masthead__menu-item">
+              <a href="/news/"><i class='fas fa-newspaper'></i> News</a>
+            </li><li class="masthead__menu-item">
+              <a href="/about/"><i class='fas fa-sitemap'></i> About</a>
+            </li><li class="masthead__menu-item">
+              <a href="https://codeberg.org/Calamares/calamares"><i class='fas fa-code'></i> Code</a>
+            </li><li class="masthead__menu-item">
+              <a href="/issues/"><i class='fas fa-bug'></i> Issues</a>
+            </li><li class="masthead__menu-item">
+              <a href="/docs/documentation/"><i class='fas fa-graduation-cap'></i> Docs</a>
+            </li><li class="masthead__menu-item">
+              <a href="/guide/users-guide/"><i class='fas fa-book'></i> Guide</a>
+            </li></ul>
+        
+        <button class="greedy-nav__toggle hidden" type="button">
+          <span class="visually-hidden">Toggle menu</span>
+          <div class="navicon"></div>
+        </button>
+        <ul class="hidden-links hidden"></ul>
+      </nav>
+    </div>
+  </div>
+</div>
+
+
+    <div class="initial-content">
+      
+  
+
+
+
+
+
+
+
+<div class="page__hero--overlay"
+  style="background-color: #000; background-image: linear-gradient(rgba(0, 0, 0, 0.8), rgba(0, 0, 0, 0.8)), url('/images/banner.webp');"
+>
+  
+    <div class="wrapper">
+      <h1 id="page-title" class="page__title" itemprop="headline">
+        
+          Configuration
+
+        
+      </h1>
+      
+        <p class="page__lead">
+</p>
+      
+      
+
+
+      
+      
+    </div>
+  
+  
+</div>
+
+
+
+
+
+<div id="main" role="main">
+  
+  <div class="sidebar sticky">
+  
+  
+    
+      
+      
+      
+      
+    
+    
+      
+
+<nav class="nav__list">
+  
+  <input id="ac-toc" name="accordion-toc" type="checkbox" />
+  <label for="ac-toc">Toggle menu</label>
+  <ul class="nav__items">
+    
+      <li>
+        
+          <span class="nav__sub-title">Getting Started</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/documentation/">Documentation</a></li>
+          
+        </ul>
+        
+      </li>
+    
+      <li>
+        
+          <span class="nav__sub-title">Deploy</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/deploy-guide">Guide</a></li>
+          
+            <li><a href="/docs/deploy-issues">Known Issues</a></li>
+          
+            <li><a href="/docs/deploy-configuration">Configuration</a></li>
+          
+            <li><a href="/docs/deploy-oem">OEM Mode</a></li>
+          
+            <li><a href="/docs/deploy-appimage">Appimage</a></li>
+          
+            <li><a href="/docs/deploy-luks">LUKS</a></li>
+          
+        </ul>
+        
+      </li>
+    
+      <li>
+        
+          <span class="nav__sub-title">Develop</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/develop-guide">Guide</a></li>
+          
+            <li><a href="/docs/develop-code">Code</a></li>
+          
+            <li><a href="/docs/develop-github">Codeberg</a></li>
+          
+            <li><a href="/docs/develop-design">Design</a></li>
+          
+            <li><a href="/docs/develop-globalstorage">Global Storage</a></li>
+          
+            <li><a href="/docs/deveop-modules">Modules</a></li>
+          
+        </ul>
+        
+      </li>
+    
+      <li>
+        
+          <span class="nav__sub-title">Test and Translate</span>
+        
+
+        
+        <ul>
+          
+            <li><a href="/docs/test-guide">Tester's Guide</a></li>
+          
+            <li><a href="/docs/translate-guide">Translator's Guide</a></li>
+          
+        </ul>
+        
+      </li>
+    
+  </ul>
+</nav>
+
+    
+  
+  </div>
+
+
+
+  <article class="page" itemscope itemtype="https://schema.org/CreativeWork">
+    <meta itemprop="headline" content="Configuration">
+    <meta itemprop="description" content="">
+    <meta itemprop="datePublished" content="2026-03-14T17:39:23+01:00">
+    <meta itemprop="dateModified" content="2025-04-17T00:00:00+02:00">
+
+    <div class="page__inner-wrap">
+      
+
+      <section class="page__content" itemprop="text">
+        
+          <aside class="sidebar__right ">
+            <nav class="toc">
+              <header><h4 class="nav__title"><i class="fas fa-file-alt"></i> On this page</h4></header>
+              <ul class="toc__menu">
+  <li><a href="#calamares-configuration">Calamares Configuration</a>
+    <ul>
+      <li><a href="#recommendations">Recommendations</a></li>
+      <li><a href="#calamares-settings">Calamares Settings</a></li>
+      <li><a href="#modules-settings">Modules Settings</a></li>
+      <li><a href="#specialized-settings">Specialized Settings</a>
+        <ul>
+          <li><a href="#how-to-launch-calamares-with-custom-settings">How to launch Calamares with custom settings?</a></li>
+          <li><a href="#how-to-integrate-calamares-with-the-used-system-style-and-theme">How to integrate Calamares with the used system style and theme?</a></li>
+        </ul>
+      </li>
+    </ul>
+  </li>
+</ul>
+
+            </nav>
+          </aside>
+        
+        <h1 id="calamares-configuration">Calamares Configuration</h1>
+
+<p>Each sample configuration file contains documentation on the options it
+contains (if not, it’s a bug and you should file an issue).</p>
+
+<p>The top-level configuration of Calamares is done in
+<a href="https://codeberg.org/Calamares/calamares/src/branch/calamares/settings.conf"><code class="language-plaintext highlighter-rouge">settings.conf</code></a>, the file which defines which modules
+the system uses and whether it is in OEM (<em>dont-chroot</em>) or normal
+system-installer mode. The modules listed in <code class="language-plaintext highlighter-rouge">settings.conf</code>
+are loaded one by one; their configurations are documented in
+the respective files (see the <a href="https://codeberg.org/Calamares/calamares/src/branch/calamares/src/modules">source tree</a>).</p>
+
+<h2 id="recommendations">Recommendations</h2>
+
+<p>Distributions are <strong>strongly urged</strong> to package configuration files
+separately from Calamares itself, and to install them in <code class="language-plaintext highlighter-rouge">/etc/calamares</code>.
+It is <strong>not recommended</strong> to edit or patch the configuration files
+included with Calamares for production use – they are examples.</p>
+
+<h2 id="calamares-settings">Calamares Settings</h2>
+
+<p>At a high level, the <a href="https://codeberg.org/Calamares/calamares/src/branch/calamares/settings.conf"><code class="language-plaintext highlighter-rouge">settings.conf</code></a>
+file defines a <em>sequence</em> of things
+to do (actions) during an installation. This defines the order in which
+user-visible actions are taken (e.g. configuring the timezone) as well as
+internal actions (e.g. installing the bootloader).</p>
+
+<p>The sequence itself is split into a <em>show</em> and <em>exec</em> sections:
+the <em>show</em> parts are user-visible, and then <em>exec</em> does the work.
+During each <em>exec</em> section, the branding slideshow is displayed,
+and before each <em>exec</em> section, the user may be prompted to
+allow to continue the process. Normal installations have a
+<em>show</em> section for user interaction, and then a single <em>exec</em> section,
+and then a <em>show</em> section with only the “finished” module.</p>
+
+<p>A viewmodule like “users” has a user-visible part for collecting
+information, and <strong>may</strong> also have a non-interactive part to do the actual
+work. Some viewmodules are therefore listed twice: once in a <em>show</em>
+section and once in an <em>exec</em> section.</p>
+
+<p>A viewmodule in an <em>exec</em> section will not show a UI.</p>
+
+<p>A section names module instances. Most modules are simply
+listed as <code class="language-plaintext highlighter-rouge">&lt;modulename&gt;</code>, which means the same as <code class="language-plaintext highlighter-rouge">&lt;modulename&gt;@&lt;modulename&gt;</code>
+and uses the configuration file <code class="language-plaintext highlighter-rouge">&lt;modulename&gt;.conf</code>. It is possible
+to define specific module instances (for instance, to run the same
+module multiple times with different configuration files).
+See <a href="https://codeberg.org/Calamares/calamares/src/branch/calamares/settings.conf"><code class="language-plaintext highlighter-rouge">settings.conf</code></a> for details.</p>
+
+<p>For internal actions, there are different kinds of Calamares modules
+which differ in how they are configured. These can be used to run
+commands or perform changes to the target system during installation:</p>
+<ul>
+  <li>Always executing one or more commands (<em>shellprocess</em> instances).
+Using this means defining an instance in <code class="language-plaintext highlighter-rouge">settings.conf</code> and
+adding a suitable configuration file with the list of commands
+to the configuration directory, e.g. to <code class="language-plaintext highlighter-rouge">$USC/modules/shellprocess</code>.
+This does require intermediate directories, but allows fine-grained
+error handling. It makes sense to have multiple <em>shellprocess</em>
+instances, each with their own list of commands in their own
+configuration file (e.g. <code class="language-plaintext highlighter-rouge">shellprocess-preboot.conf</code> and a
+<code class="language-plaintext highlighter-rouge">shellprocess-erase.conf</code> for instances <code class="language-plaintext highlighter-rouge">shellprocess@preboot</code>
+and <code class="language-plaintext highlighter-rouge">shellprocess@erase</code>, which are listed somewhere in the sequence).</li>
+  <li>Conditionally executing one or more commands (<em>contextualprocess</em>
+instances). This needs an instance and a configuration file
+describing which conditions (expressed as values in the Calamares
+global configuration) cause which commands to run.</li>
+  <li>Conditionally executing one or more commands (<em>python</em> job)
+with arbitrary logic. This means creating a new module directory
+under <code class="language-plaintext highlighter-rouge">$USC/modules</code> and writing a <code class="language-plaintext highlighter-rouge">main.py</code>. This allows much
+more expressive logic than <em>contextualprocess</em> instances, at
+the expense of more complicated packaging and programming.
+Most existing Calamares modules are of this type.</li>
+  <li>Conditionally executing one or more commands (<em>C++</em> job)
+with arbitrary logic. This means creating a new module directory
+in the Calamares source tree and adding suitable C++ and CMake
+code to get it to compile. This is the most programmer-intensive
+form of modules, but does allow the most access to Calamares
+internals.</li>
+</ul>
+
+<h2 id="modules-settings">Modules Settings</h2>
+
+<p>Calamares is usually shipped with <em>PREFIX</em> set to <code class="language-plaintext highlighter-rouge">/usr</code>,
+so that most of its configuration is in <code class="language-plaintext highlighter-rouge">/usr/share/calamares</code>.
+In the table below, <code class="language-plaintext highlighter-rouge">$USC</code> means that directory.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th style="text-align: center">File name</th>
+      <th style="text-align: center">Deployment path (in search priority)</th>
+      <th style="text-align: center">Purpose</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td style="text-align: center"><a href="https://codeberg.org/Calamares/calamares/src/branch/calamares/src/branding/default/branding.desc"><code class="language-plaintext highlighter-rouge">branding.desc</code></a></td>
+      <td style="text-align: center"><code class="language-plaintext highlighter-rouge">$USC/</code><em><code class="language-plaintext highlighter-rouge">brand_name</code></em></td>
+      <td style="text-align: center">Branding descriptor file, shipped with the rest of your branding component and selected in <code class="language-plaintext highlighter-rouge">settings.conf</code></td>
+    </tr>
+    <tr>
+      <td style="text-align: center"><em><code class="language-plaintext highlighter-rouge">modulename</code></em><code class="language-plaintext highlighter-rouge">.conf</code>, e.g. <code class="language-plaintext highlighter-rouge">partition.conf</code>, <code class="language-plaintext highlighter-rouge">grubcfg.conf</code>, <code class="language-plaintext highlighter-rouge">unpackfs.conf</code>, …</td>
+      <td style="text-align: center"><code class="language-plaintext highlighter-rouge">/etc/calamares/modules</code>, <code class="language-plaintext highlighter-rouge">$USC/modules</code></td>
+      <td style="text-align: center">Configuration files for every module that needs one</td>
+    </tr>
+    <tr>
+      <td style="text-align: center"><a href="https://codeberg.org/Calamares/calamares/src/branch/calamares/src/modules/displaymanager/displaymanager.conf"><code class="language-plaintext highlighter-rouge">displaymanager.conf</code></a></td>
+      <td style="text-align: center"> </td>
+      <td style="text-align: center">Configuration for the display manager, select SDDM, lightdm, …</td>
+    </tr>
+    <tr>
+      <td style="text-align: center"><a href="https://codeberg.org/Calamares/calamares/src/branch/calamares/src/modules/locale/locale.conf"><code class="language-plaintext highlighter-rouge">locale.conf</code></a></td>
+      <td style="text-align: center"> </td>
+      <td style="text-align: center">Locale and TimeZone configuration. GeoIP settings.</td>
+    </tr>
+    <tr>
+      <td style="text-align: center"><a href="https://codeberg.org/Calamares/calamares/src/branch/calamares/src/modules/partition/partition.conf"><code class="language-plaintext highlighter-rouge">partition.conf</code></a></td>
+      <td style="text-align: center"> </td>
+      <td style="text-align: center">Configuration for (automatic) partitioning and swap</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="specialized-settings">Specialized Settings</h2>
+
+<blockquote>
+  <p>This section handles specialized settings or weird
+ways to start Calamares with specific configurations.</p>
+</blockquote>
+
+<h3 id="how-to-launch-calamares-with-custom-settings">How to launch Calamares with custom settings?</h3>
+<p>For most distributions, launching Calamares from the provided .desktop file is sufficient.  When that is not the case, for example, you want to launch from a custom application or want to use a custom command line instead of the default <code class="language-plaintext highlighter-rouge">Exec=pkexec /usr/bin/calamares</code> you can create a script to use instead.</p>
+
+<p>An example of such a script:</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>#!/bin/sh
+
+if [ ! -f /var/log/nvidia ] &amp;&amp; [ ! -f /var/log/nvidia ]; then
+    sudo sed -i -e 's|- license|#- license|' /usr/share/calamares/settings.conf
+fi
+
+sudo /usr/bin/calamares -d &gt; installation.log
+</code></pre></div></div>
+
+<p>This example shows the option to not show the License page if free graphics drivers are in use.  It also shows creating an installation.log in the user’s home directory.
+Such a script can be used in the default calamares.desktop,
+simply use a sed line to replace <code class="language-plaintext highlighter-rouge">Exec=pkexec /usr/bin/calamares</code> with
+<code class="language-plaintext highlighter-rouge">Exec=/usr/bin/launch-calamares.sh</code>.</p>
+
+<h3 id="how-to-integrate-calamares-with-the-used-system-style-and-theme">How to integrate Calamares with the used system style and theme?</h3>
+
+<ul>
+  <li>
+    <p><em>Integration when launched with sudo</em></p>
+
+    <p>When launching Calamares from a custom script using sudo, it does not inherit any of the system styles.  A way to get this to integrate again is by setting some env variables in your <code class="language-plaintext highlighter-rouge">/etc/sudoers</code> file used in the Live system.
+Example of what to add to the end of that file:</p>
+    <div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>Defaults env_keep += "QTDIR PATH QT_PLUGIN_PATH QT_INCLUDE_PATH QML2_IMPORT_PATH KDE_SESSION_VERSION KDE_FULL_SESSION"
+</code></pre></div>    </div>
+  </li>
+  <li>
+    <p><em>Integration when launched with pkexec</em></p>
+
+    <p>The <code class="language-plaintext highlighter-rouge">-E</code> flag may preserve sufficient environment to keep styling.</p>
+  </li>
+  <li>
+    <p><em>Applying specific themes</em></p>
+
+    <p>You can use the stylesheets (via Calamares branding) and whatever
+environment is available in the user-that-runs-Calamares (e.g. root)
+for specific styling of Calamares, rather than integrating in the
+source user environment.</p>
+  </li>
+</ul>
+
+        
+      </section>
+
+      <footer class="page__meta">
+        
+        
+
+
+        
+  <p class="page__date"><strong><i class="fas fa-fw fa-calendar-alt" aria-hidden="true"></i> Updated:</strong> <time datetime="2025-04-17">April 17, 2025</time></p>
+
+
+      </footer>
+
+      
+
+      
+  <nav class="pagination">
+    
+      <a href="/docs/deploy-issues/" class="pagination--pager" title="Known Issues
+">Previous</a>
+    
+    
+      <a href="/docs/deploy-oem/" class="pagination--pager" title="OEM Mode
+">Next</a>
+    
+  </nav>
+
+    </div>
+
+    
+  </article>
+
+  
+  
+</div>
+
+    </div>
+
+    
+
+    <div id="footer" class="page__footer">
+      <footer>
+        <!-- start custom footer snippets -->
+
+<!-- end custom footer snippets -->
+        <div class="page__footer-follow">
+  <ul class="social-icons">
+    
+      <li><strong>Follow:</strong></li>
+    
+
+    
+      
+        
+      
+        
+      
+        
+          <li><a href="https://codeberg.org/Calamares/calamares" rel="nofollow noopener noreferrer" target="_blank"><i class="fas fa-code" aria-hidden="true"></i> Codeberg</a></li>
+        
+      
+        
+      
+        
+      
+        
+      
+        
+          <li><a href="https://webchat.kde.org/#/room/%23calamares:kde.org" rel="nofollow noopener noreferrer" target="_blank"><i class="far fa-comments" aria-hidden="true"></i> Matrix</a></li>
+        
+      
+    
+
+    <li><a href="/feed.xml"><i class="fas fa-fw fa-rss-square" aria-hidden="true"></i> Feed</a></li>
+  </ul>
+</div>
+
+<aside class="back_to__top">
+<a href="#site-nav"> <i class="fas fa-angle-double-up fa-2x"></i></a>
+</aside>
+
+<div class="page__footer-copyright">&copy; 2014 - 2026 . All trademarks and registered trademarks are the property of their respective owners. Calamares is a community project..</div>
+
+      </footer>
+    </div>
+
+    
+  <script src="/assets/js/main.min.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+  </body>
+</html>

@@ -1,0 +1,139 @@
+#!/bin/bash
+# Remove live-only packages from the installed target and restore a real
+# update-initramfs before Calamares regenerates the initrd.
+# Runs on the live host with dontChroot:true and target ROOT=${ROOT}.
+# Always exit 0 — never fail the Calamares install over apt quirks.
+set +e
+
+# --- always-on host trace (even when ROOT missing) ---
+mkdir -p /var/log/marvinos /tmp
+TRACE=/var/log/marvinos/hook-trace.log
+{
+  echo "==== $(date -Is) argv=($*) envROOT=${ROOT:-<unset>} pwd=$PWD cmdline=$(tr -d '\0' </proc/cmdline 2>/dev/null | head -c 120)"
+} >>"$TRACE" 2>/dev/null || true
+
+resolve_root() {
+  local cand
+  # Prefer explicit args / env (Calamares passes ${ROOT} = rootMountPoint)
+  for cand in "$1" "${ROOT:-}" "${MARVINOS_TARGET_ROOT:-}"; do
+    cand="${cand//\'/}"
+    cand="${cand//\"/}"
+    if [[ -n "$cand" && -d "$cand/etc" && -d "$cand/usr" ]]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  while read -r cand; do
+    if [[ -d "$cand/etc" && -d "$cand/usr" ]]; then
+      echo "$cand"
+      return 0
+    fi
+  done < <(find /tmp /var/tmp -maxdepth 1 -type d -name 'calamares-root-*' 2>/dev/null || true)
+  for cand in /tmp/calamares-root-* /var/tmp/calamares-root-* /tmp/calamares-*/root; do
+    if [[ -d "$cand/etc" && -d "$cand/usr" ]]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  while read -r mp; do
+    if [[ -f "$mp/etc/os-release" && -d "$mp/usr/sbin" ]]; then
+      echo "$mp"
+      return 0
+    fi
+  done < <(findmnt -nlo TARGET -t btrfs,ext4 2>/dev/null | grep -E '^/(tmp|var/tmp)/' || true)
+  if [[ -f /etc/crypttab && -f /etc/debian_version && -d /usr/sbin ]]; then
+    echo "/"
+    return 0
+  fi
+  return 1
+}
+
+
+ROOT="$(resolve_root "${1:-}" || true)"
+
+log() { echo "marvinos-remove-live-pkgs: $*" >&2; }
+
+if [[ -z "$ROOT" || ! -d "$ROOT/usr/sbin" ]]; then
+  echo "SKIP no target ROOT argv=($*)" >>"$TRACE" 2>/dev/null || true
+  log "no target ROOT; skipping"
+  exit 0
+fi
+
+LOGDIR="$ROOT/var/log/marvinos"
+mkdir -p "$LOGDIR" /var/log/marvinos
+{
+  echo "================================================================"
+  echo "marvinos-remove-live-pkgs: start $(date -Is) ROOT=$ROOT"
+  echo "cmdline=$(cat /proc/cmdline 2>/dev/null)"
+  echo "update-initramfs before:"
+  ls -la "$ROOT/usr/sbin/update-initramfs" \
+         "$ROOT/usr/sbin/update-initramfs.orig.initramfs-tools" \
+         "$ROOT/usr/bin/live-update-initramfs" 2>&1 || true
+  readlink -f "$ROOT/usr/sbin/update-initramfs" 2>&1 || true
+} | tee -a "$LOGDIR/install-remove-live.log" /var/log/marvinos/install-remove-live.host.log >/dev/null
+
+run() {
+  chroot "$ROOT" "$@"
+}
+
+export DEBIAN_FRONTEND=noninteractive
+
+PKGS=(
+  live-boot
+  live-boot-doc
+  live-boot-initramfs-tools
+  live-config
+  live-config-doc
+  live-config-systemd
+  live-tools
+  calamares
+  calamares-settings-debian
+)
+
+present=()
+for p in "${PKGS[@]}"; do
+  if run dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed'; then
+    present+=("$p")
+    echo "present: $p" | tee -a "$LOGDIR/install-remove-live.log" >/dev/null
+  else
+    echo "skip missing: $p" | tee -a "$LOGDIR/install-remove-live.log" >/dev/null
+  fi
+done
+
+if ((${#present[@]})); then
+  echo "purging: ${present[*]}" | tee -a "$LOGDIR/install-remove-live.log" >/dev/null
+  run apt-get --purge -y remove "${present[@]}"
+  echo "apt remove exited $?" | tee -a "$LOGDIR/install-remove-live.log" >/dev/null
+else
+  echo "nothing to purge" | tee -a "$LOGDIR/install-remove-live.log" >/dev/null
+fi
+
+run apt-get --purge -y autoremove
+echo "apt autoremove exited $?" | tee -a "$LOGDIR/install-remove-live.log" >/dev/null
+run apt-get -y clean || true
+
+# Critical: even if apt purge failed, stop the live-tools wrapper from
+# no-op'ing update-initramfs inside the installer chroot (boot=live cmdline).
+ORIG="$ROOT/usr/sbin/update-initramfs.orig.initramfs-tools"
+if [[ -x "$ORIG" ]]; then
+  rm -f "$ROOT/usr/sbin/update-initramfs"
+  ln -sf update-initramfs.orig.initramfs-tools "$ROOT/usr/sbin/update-initramfs"
+  echo "restored update-initramfs -> update-initramfs.orig.initramfs-tools" \
+    | tee -a "$LOGDIR/install-remove-live.log" >/dev/null
+  ls -la "$ROOT/usr/sbin/update-initramfs" "$ORIG" \
+    | tee -a "$LOGDIR/install-remove-live.log" >/dev/null
+else
+  echo "WARN: missing $ORIG — cannot restore update-initramfs" \
+    | tee -a "$LOGDIR/install-remove-live.log" >/dev/null
+fi
+
+{
+  echo "dpkg live residual:"
+  run dpkg -l 'live-*' 2>&1 || true
+  echo "update-initramfs after:"
+  ls -la "$ROOT/usr/sbin/update-initramfs" "$ROOT/usr/sbin/update-initramfs.orig.initramfs-tools" 2>&1 || true
+  readlink -f "$ROOT/usr/sbin/update-initramfs" 2>&1 || true
+  echo "marvinos-remove-live-pkgs: done $(date -Is)"
+} | tee -a "$LOGDIR/install-remove-live.log" /var/log/marvinos/install-remove-live.host.log >/dev/null
+
+exit 0
