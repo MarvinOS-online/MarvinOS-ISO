@@ -1,0 +1,114 @@
+#!/bin/bash
+# Copy Extras checkbox ids into the Calamares target root.
+# Always-run (no ${gs} on the Calamares command line). Optional prior job may
+# have expanded GS into MARVINOS_EXTRAS_IDS / live sticky files.
+# Never fail the install.
+set +e
+
+log() { echo "marvinos-plant-extras-ids: $*" >&2; }
+
+mkdir -p /var/lib/marvinos /tmp /var/log/marvinos
+HOST_LOG=/var/log/marvinos/plant-extras-ids-host.log
+{
+  echo "==== $(date -Is) plant start envIDS=${MARVINOS_EXTRAS_IDS:-<unset>}"
+} >>"${HOST_LOG}" 2>/dev/null || true
+
+IDS="${MARVINOS_EXTRAS_IDS:-}"
+IDS="${IDS//\'/}"
+IDS="${IDS//\"/}"
+IDS="$(printf '%s' "$IDS" | tr -d '[:space:]')"
+
+try_file() {
+  local f="$1"
+  [[ -z "$IDS" && -f "$f" ]] || return 0
+  local v
+  v="$(tr -d '[:space:]' <"$f" 2>/dev/null || true)"
+  v="${v//\'/}"
+  v="${v//\"/}"
+  if [[ -n "$v" && "$v" != "null" && "$v" != "~" ]]; then
+    IDS="$v"
+  fi
+}
+
+try_file /var/lib/marvinos/packagechooser-ids
+try_file /tmp/marvinos-extras-ids
+
+# Prefer non-empty sticky over empty env
+if [[ -z "$IDS" || "$IDS" == "null" || "$IDS" == "~" ]]; then
+  IDS=""
+fi
+
+resolve_root() {
+  local cand
+  for cand in "${1:-}" "${ROOT:-}" "${MARVINOS_TARGET_ROOT:-}"; do
+    cand="${cand//\'/}"
+    cand="${cand//\"/}"
+    if [[ -n "${cand}" && -d "${cand}/etc" && -d "${cand}/usr" ]]; then
+      echo "${cand}"
+      return 0
+    fi
+  done
+  cand="$(mount 2>/dev/null | grep proc | grep calamares | awk '{print $3}' | sed -e 's#/proc##g' | head -1 || true)"
+  if [[ -n "${cand}" && -d "${cand}/etc" && -d "${cand}/usr" ]]; then
+    echo "${cand}"
+    return 0
+  fi
+  while read -r cand; do
+    if [[ -d "${cand}/etc" && -d "${cand}/usr" ]]; then
+      echo "${cand}"
+      return 0
+    fi
+  done < <(find /tmp /var/tmp /run -maxdepth 2 -type d -name 'calamares-root-*' 2>/dev/null || true)
+  for cand in /tmp/calamares-root-* /var/tmp/calamares-root-* /run/calamares-root-* /tmp/calamares-*/root; do
+    if [[ -d "${cand}/etc" && -d "${cand}/usr" ]]; then
+      echo "${cand}"
+      return 0
+    fi
+  done
+  while read -r mp; do
+    if [[ -f "${mp}/etc/os-release" && -d "${mp}/usr/sbin" ]]; then
+      echo "${mp}"
+      return 0
+    fi
+  done < <(findmnt -nlo TARGET -t btrfs,ext4 2>/dev/null | grep -E '^/(tmp|var/tmp)/' || true)
+  return 1
+}
+
+TARGET_ROOT="$(resolve_root "${1:-}" || true)"
+{
+  echo "$(date -Is) ids=${IDS:-<none>} root=${TARGET_ROOT:-<none>}"
+  mount 2>/dev/null | grep -iE 'calamares|btrfs|mapper' | head -20 || true
+} >>"${HOST_LOG}" 2>/dev/null || true
+
+# Always refresh live sticky when we have ids
+if [[ -n "$IDS" ]]; then
+  printf '%s\n' "$IDS" >/var/lib/marvinos/packagechooser-ids
+  printf '%s\n' "$IDS" >/tmp/marvinos-extras-ids
+fi
+
+# Same late-Calamares footgun as apply-install-profile: / may already be the
+# target while cmdline still says boot=live.
+if [[ -z "${TARGET_ROOT}" && -f /etc/debian_version && -d /usr/sbin ]]; then
+  TARGET_ROOT=/
+  log "fallback TARGET_ROOT=/ (late calamares / repair)"
+fi
+
+if [[ -z "${TARGET_ROOT}" || ! -d "${TARGET_ROOT}/etc" ]]; then
+  log "no target ROOT; live sticky only ids=${IDS:-<none>}"
+  exit 0
+fi
+
+mkdir -p "${TARGET_ROOT}/var/lib/marvinos" "${TARGET_ROOT}/var/log/marvinos"
+if [[ -n "$IDS" ]]; then
+  printf '%s\n' "$IDS" >"${TARGET_ROOT}/var/lib/marvinos/packagechooser-ids"
+else
+  # Do not clobber a non-empty target file with empty
+  if [[ ! -s "${TARGET_ROOT}/var/lib/marvinos/packagechooser-ids" ]]; then
+    printf '\n' >"${TARGET_ROOT}/var/lib/marvinos/packagechooser-ids"
+  fi
+fi
+printf 'planted %s ids=%s root=%s\n' "$(date -Is)" "${IDS:-<none>}" "${TARGET_ROOT}" \
+  >"${TARGET_ROOT}/var/log/marvinos/plant-extras-ids.ran"
+cp -f "${HOST_LOG}" "${TARGET_ROOT}/var/log/marvinos/plant-extras-ids-host.log" 2>/dev/null || true
+log "planted ids=${IDS:-<none>} → ${TARGET_ROOT}"
+exit 0

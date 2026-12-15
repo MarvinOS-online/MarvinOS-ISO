@@ -5,6 +5,8 @@ Documentation=file:///etc/skel/Desktop/Finish-MarvinOS-Setup.txt
 #   first reboot  — NVIDIA/CUDA driver install
 #   second reboot — finish setup + download models
 # Login is released on the third reboot (setup-completed marker).
+# Headless (install-profile=headless): no GDM — this unit still runs via
+# multi-user.target; console/SSH remain available (SSH forced on headless).
 # Opt out: marvinos.skip_auto_setup=1 or /var/lib/marvinos/skip-auto-setup
 DefaultDependencies=no
 # Do not block on network-online (offline installs must start setup promptly).
@@ -29,5 +31,6 @@ SendSIGKILL=no
 ExecStart=/usr/sbin/marvinos-auto-setup
 
 [Install]
+# Desktop: graphical.target pulls multi-user; headless: multi-user only.
 WantedBy=graphical.target
 WantedBy=multi-user.target

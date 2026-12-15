@@ -1,16 +1,34 @@
 #!/usr/bin/env python3
 """Watch post-install boots: unlock LUKS whenever prompted; stop at GDM login
-once setup-completed path is done (or login screen with no setup splash)."""
+(or headless getty) once setup-completed path is done."""
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import socket
 import subprocess
 import time
+from pathlib import Path
 
 QMP = "/var/run/qemu-server/100.qmp"
 PW = "Abc12345"
 TAG = "e2e_post"
+PROFILE = (os.environ.get("E2E_PROFILE") or "desktop").strip().lower()
+SHOT_DIR = Path(os.environ.get("E2E_SHOT_DIR", "")) if os.environ.get("E2E_SHOT_DIR") else None
+
+
+def save_phase(png: str, name: str, overwrite: bool = False) -> None:
+    if not SHOT_DIR:
+        return
+    try:
+        SHOT_DIR.mkdir(parents=True, exist_ok=True)
+        dst = SHOT_DIR / name
+        if (overwrite or not dst.exists()) and Path(png).is_file():
+            shutil.copy2(png, dst)
+            print(f"SAVED_SHOT {dst}", flush=True)
+    except Exception as e:
+        print(f"SAVE_SHOT_ERR {name}: {e}", flush=True)
 
 
 def connect():
@@ -75,7 +93,7 @@ def shot(s, tag):
     try:
         qmp(s, "screendump", {"filename": f"{path}.ppm"})
     except Exception:
-        return ""
+        return "", ""
     time.sleep(0.35)
     subprocess.run(["convert", f"{path}.ppm", f"{path}.png"], check=False)
     r = subprocess.run(
@@ -85,7 +103,7 @@ def shot(s, tag):
     )
     t = " ".join((r.stdout or "").lower().split())
     print(f"{tag}: {t[:280]}", flush=True)
-    return t
+    return t, f"{path}.png"
 
 
 def unlock(s):
@@ -98,9 +116,46 @@ def is_luks(t: str) -> bool:
     return any(x in t for x in ("please unlock disk", "unlock disk", "passphrase for", "luks-"))
 
 
+def is_headless_ready(t: str) -> bool:
+    """Console getty / multi-user after setup (no GDM)."""
+    if "unlock disk" in t or "please unlock" in t:
+        return False
+    # Still mid-setup / reboot messaging — not ready yet
+    if any(
+        x in t
+        for x in (
+            "first reboot",
+            "second reboot",
+            "third reboot",
+            "holding login",
+            "keep install media",
+            "safe to remove install media",
+            "models ready",
+            "installing nvidia",
+            "finishing setup",
+            "auto-setup",
+            "still working",
+            "headless auto-setup",
+            "marvinos:",
+        )
+    ):
+        return False
+    # Must look like a getty, not GNOME Activities / GDM
+    if "type to search" in t or "not listed" in t:
+        return False
+    # Debian/MarvinOS getty: "hostname login:" or bare "login:"
+    if "login:" in t:
+        return True
+    if "marvinos login" in t:
+        return True
+    return False
+
+
 def is_login(t: str) -> bool:
     if "unlock disk" in t or "please unlock" in t:
         return False
+    if PROFILE == "headless":
+        return is_headless_ready(t)
     listed = any(
         x in t
         for x in (
@@ -133,6 +188,10 @@ def is_setup_splash(t: str) -> bool:
             "nvidia",
             "wait for setup",
             "auto-setup",
+            "still working",
+            "headless auto-setup",
+            "finishing setup",
+            "models ready",
         )
     )
 
@@ -146,7 +205,7 @@ def main():
 
     for i in range(720):  # up to ~60 min at 5s
         try:
-            t = shot(s, f"w{i}")
+            t, png = shot(s, f"w{i}")
         except Exception as e:
             print(f"shot_err {e}", flush=True)
             s = reconnect(s)
@@ -160,8 +219,9 @@ def main():
             last_fp = fp
 
         if is_luks(t):
-            unlock(s)
             unlocks += 1
+            save_phase(png, f"16_luks_unlock_boot{unlocks}.png")
+            unlock(s)
             time.sleep(3)
             login_stable = 0
             continue
@@ -183,6 +243,7 @@ def main():
 
         # Installed-OS GRUB menu
         if "gnu grub" in t and "marvinos installer" not in t:
+            save_phase(png, "15_installed_grub.png")
             print("GRUB_ENTER", flush=True)
             key(s, "ret", pause=1.0)
             continue
@@ -195,27 +256,62 @@ def main():
             continue
 
         if is_setup_splash(t):
+            if unlocks <= 1:
+                save_phase(png, "17_first_reboot_setup_nvidia.png")
+            elif unlocks == 2:
+                save_phase(png, "19_second_reboot_setup_models.png")
+            else:
+                save_phase(png, f"20_setup_boot{unlocks}.png")
             print(f"SETUP_PHASE unlocks={unlocks}", flush=True)
             login_stable = 0
             time.sleep(5)
             continue
 
-        # GDM / user tile without unlock (EN + NO OCR from Welcome language flip)
-        if is_login(t) or (
-            any(
-                x in t
-                for x in (
-                    "not listed",
-                    "ikke pa listen",
-                    "ikke på listen",
-                    "nicht aufgelistet",
+        # GDM / user tile (desktop) or getty (headless). Do not treat GDM as
+        # headless-ready — that hid install-profile bugs in e2e.
+        ready = False
+        if PROFILE == "headless":
+            ready = is_headless_ready(t)
+            # Explicit fail signal if GDM appears during a headless run
+            if (
+                any(
+                    x in t
+                    for x in (
+                        "not listed",
+                        "ikke pa listen",
+                        "type to search",
+                        "connection failed",
+                    )
                 )
+                or ("marvin" in t and "marvinos" in t and "0.1" in t and "login:" not in t)
+            ) and "unlock" not in t and "first reboot" not in t and "second reboot" not in t:
+                save_phase(png, "21_HEADLESS_GOT_GDM_FAIL.png", overwrite=True)
+                print("HEADLESS_GOT_GDM_FAIL", flush=True)
+                raise SystemExit(17)
+        else:
+            ready = is_login(t) or (
+                any(
+                    x in t
+                    for x in (
+                        "not listed",
+                        "ikke pa listen",
+                        "ikke på listen",
+                        "nicht aufgelistet",
+                    )
+                )
+                and "unlock" not in t
             )
-            and "unlock" not in t
-        ):
+        if ready:
             login_stable += 1
-            print(f"LOGIN_SCREEN stable={login_stable} unlocks={unlocks}", flush=True)
-            if login_stable >= 3:
+            kind = "HEADLESS_CONSOLE" if PROFILE == "headless" else "LOGIN_SCREEN"
+            print(f"{kind} stable={login_stable} unlocks={unlocks}", flush=True)
+            # On headless, getty@tty1 can appear in parallel with auto-setup on
+            # 1st/2nd reboot. Require 3rd reboot (unlocks>=3) for fast exit, or
+            # 30 consecutive clean frames (~2.5 min) if a CPU-only machine finishes
+            # in fewer boots.
+            need_stable = 3 if (PROFILE != "headless" or unlocks >= 3) else 30
+            if login_stable >= need_stable:
+                save_phase(png, "21_final_login.png", overwrite=True)
                 print("READY_FOR_USER", flush=True)
                 return
         else:

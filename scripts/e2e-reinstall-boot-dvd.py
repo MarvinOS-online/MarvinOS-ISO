@@ -6,12 +6,29 @@ Uses e2e_qmp_poller: if OCR fingerprint unchanged for 3 minutes, reconnect QMP
 and recover (Esc Activities / Enter GRUB / etc.)."""
 from __future__ import annotations
 
+import os
+import shutil
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e2e_qmp_poller import connect, poll, qmp, reconnect, shot_ocr  # noqa: E402
+
+SHOT_DIR = Path(os.environ.get("E2E_SHOT_DIR", "")) if os.environ.get("E2E_SHOT_DIR") else None
+
+
+def save_phase_shot(src_png: str, name: str) -> None:
+    if not SHOT_DIR:
+        return
+    try:
+        SHOT_DIR.mkdir(parents=True, exist_ok=True)
+        dst = SHOT_DIR / name
+        if not dst.exists() and Path(src_png).is_file():
+            shutil.copy2(src_png, dst)
+            print(f"SAVED_SHOT {dst}", flush=True)
+    except Exception as e:
+        print(f"SAVE_SHOT_ERR {name}: {e}", flush=True)
 
 
 def key(s, *codes, pause=0.15):
@@ -61,6 +78,7 @@ def main() -> None:
         if "please select boot device" in t or any(
             x in t for x in ("dud-rom", "dvd-rom", "harddisk", "firmware setup")
         ):
+            save_phase_shot(f"/tmp/e2e_boot_menu0_{attempt}.png", "01_ovmf_boot_menu.png")
             break
         time.sleep(0.8)
         if attempt in (3, 7):
@@ -97,10 +115,12 @@ def main() -> None:
     key(s, "ret", pause=3.0)
 
     grub_done = False
+    splash_saved = False
 
     def on_frame(sock, text, i):
-        nonlocal grub_done, s
+        nonlocal grub_done, splash_saved, s
         s = sock
+        cur_png = f"/tmp/e2e_boot_p{i}.png"
         if ("firmware" in text and "select language" in text) or (
             "select language" in text and "device manager" in text
         ):
@@ -120,12 +140,20 @@ def main() -> None:
             x in text for x in ("marvinos installer", "enter: boot", "fail-safe", "utilities")
         ):
             if "welcome to the calamares" not in text:
+                save_phase_shot(cur_png, "02_live_grub_menu.png")
                 print("LIVE_GRUB_ENTER", flush=True)
                 key(s, "ret", pause=1.0)
                 grub_done = True
                 return s
 
+        if grub_done and not splash_saved and not is_ready(text):
+            # Capture Plymouth live boot splash (blue MarvinOS splash) once it appears
+            if "marvinos" in text or (i >= 3 and "enter: boot" not in text and "fail-safe" not in text):
+                save_phase_shot(cur_png, "03_live_plymouth_splash.png")
+                splash_saved = True
+
         if is_ready(text):
+            save_phase_shot(cur_png, "04_live_calamares_welcome.png")
             print("LIVE_READY", flush=True)
             Path("/tmp/E2E_LIVE_DESKTOP").write_text(text[:800])
             raise SystemExit(0)

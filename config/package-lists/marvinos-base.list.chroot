@@ -5,6 +5,7 @@ live-config-systemd
 user-setup
 sudo
 openssh-server
+fail2ban
 network-manager
 curl
 wget

@@ -15,6 +15,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
 #include <thread>
 
 static std::atomic_bool g_started{false};
@@ -154,13 +157,47 @@ static void install()
     }
 }
 
+static void stripSelfFromLdPreload()
+{
+    const char *env = std::getenv("LD_PRELOAD");
+    if (!env || !*env)
+        return;
+    std::string cur(env);
+    std::string out;
+    size_t start = 0;
+    while (start <= cur.size()) {
+        size_t end = cur.find(':', start);
+        if (end == std::string::npos)
+            end = cur.size();
+        std::string tok = cur.substr(start, end - start);
+        if (!tok.empty() && tok.find("libmarvinos-showpw") == std::string::npos) {
+            if (!out.empty())
+                out += ':';
+            out += tok;
+        }
+        if (end == cur.size())
+            break;
+        start = end + 1;
+    }
+    if (out.empty())
+        unsetenv("LD_PRELOAD");
+    else
+        setenv("LD_PRELOAD", out.c_str(), 1);
+}
+
 __attribute__((constructor)) static void marvinos_showpw_init()
 {
+    // Critical: prevent Calamares child processes (chroot, dpkg, apt-get,
+    // shellprocess) from inheriting LD_PRELOAD — once remove-live purges
+    // calamares/libqt6widgets6 inside the target, inherited LD_PRELOAD crashes
+    // every chroot command with exit 127 (missing libQt6Widgets.so.6).
+    stripSelfFromLdPreload();
+
     bool expected = false;
     if (!g_started.compare_exchange_strong(expected, true))
         return;
     if (auto *f = std::fopen("/tmp/marvinos-showpw.log", "a")) {
-        std::fputs("marvinos-showpw: qt6 ctor\n", f);
+        std::fputs("marvinos-showpw: qt6 ctor (stripped LD_PRELOAD)\n", f);
         std::fclose(f);
     }
 

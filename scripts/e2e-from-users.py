@@ -147,12 +147,12 @@ def main():
             key(s, "alt", "n", pause=1.5)
         t = shot(s, "users_retry")
 
-    # Extras
+    # Extras — check OpenSSH (2nd checkbox; default off) for guest SSH verify
     print("EXTRAS", flush=True)
-    if "wipe" in t or "random" in t:
-        # ensure wipe off — click then verify via OCR later
-        abs_click(s, 320, 400)
-        key(s, "spc", pause=0.2)
+    abs_click(s, 640, 95)
+    for _ in range(2):
+        key(s, "tab", pause=0.15)
+    key(s, "spc", pause=0.25)
     abs_click(s, 640, 95)
     key(s, "alt", "n", pause=1.5)
     t = shot(s, "sum")

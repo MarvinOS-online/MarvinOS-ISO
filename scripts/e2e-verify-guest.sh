@@ -45,8 +45,26 @@ if [ -f /var/lib/marvinos/offline-bundle-installed ]; then
   echo "OFFLINE_CONTENTS=$(tr '\n' '|' </var/lib/marvinos/offline-bundle-installed)"
 fi
 
-# B — Package + mode
+# B — Package + mode + install profile / SSH
 echo "MODE=$(grep -E '^MARVINOS_MODE=' /etc/marvinos/system.env 2>/dev/null | head -1)"
+# Do not default missing file to desktop — that hid apply-install-profile skips.
+if [[ -f /var/lib/marvinos/install-profile ]]; then
+  echo "INSTALL_PROFILE=$(tr -d '[:space:]' </var/lib/marvinos/install-profile)"
+else
+  echo "INSTALL_PROFILE=missing"
+fi
+echo "PROFILE_RAN=$([ -f /var/log/marvinos/apply-install-profile.ran ] && echo yes || echo no)"
+echo "PLANT_RAN=$([ -f /var/log/marvinos/plant-extras-ids.ran ] && echo yes || echo no)"
+echo "HEADLESS_MARKER=$([ -f /var/lib/marvinos/headless ] && echo yes || echo no)"
+echo "EXTRAS_IDS=$(tr -d '[:space:]' </var/lib/marvinos/packagechooser-ids 2>/dev/null || true)"
+echo "SSH_ACTIVE=$(systemctl is-active ssh 2>/dev/null || systemctl is-active ssh.service 2>/dev/null)"
+echo "SSH_ENABLED=$(systemctl is-enabled ssh 2>/dev/null || systemctl is-enabled ssh.service 2>/dev/null)"
+echo "FAIL2BAN_ACTIVE=$(systemctl is-active fail2ban 2>/dev/null || systemctl is-active fail2ban.service 2>/dev/null)"
+echo "FAIL2BAN_ENABLED=$(systemctl is-enabled fail2ban 2>/dev/null || true)"
+echo "GDM_ENABLED=$(systemctl is-enabled gdm3 2>/dev/null || systemctl is-enabled gdm 2>/dev/null || echo absent)"
+echo "DEFAULT_TARGET=$(systemctl get-default 2>/dev/null)"
+echo "GNOME_SHELL_PKG=$(dpkg-query -W -f='${Status}' gnome-shell 2>/dev/null | awk '{print $3}')"
+echo "GNOME_ACCESSORIES=$(dpkg-query -W -f='${Package} ' gnome-characters gnome-clocks gnome-calendar 2>/dev/null | tr -d '\n')"
 echo "AIFS_LIST=$([ -f /etc/apt/sources.list.d/marvinos-aifs.list ] && echo yes || echo no)"
 echo "AIFS_LIST_DISABLED=$([ -f /etc/apt/sources.list.d/marvinos-aifs.list.disabled ] && echo yes || echo no)"
 echo "AIFS_KEY=$([ -f /usr/share/keyrings/marvinos-aifs.gpg ] && echo yes || echo no)"
@@ -136,6 +154,50 @@ echo "${OUT}" | grep -q 'AIFS_LIST=yes' && ok "B marvinos-aifs.list enabled" || 
 echo "${OUT}" | grep -q 'AIFS_KEY=yes' && ok "B marvinos-aifs.gpg present" || bad "B marvinos-aifs.gpg missing"
 MODE="$(echo "${OUT}" | sed -n 's/^MODE=//p' | tail -1)"
 [[ "${MODE}" == *full* || "${MODE}" == *thin* ]] && ok "B ${MODE}" || wrn "B MARVINOS_MODE unexpected (${MODE})"
+PROFILE="$(echo "${OUT}" | sed -n 's/^INSTALL_PROFILE=//p' | tr -d '[:space:]' | tail -1)"
+PROFILE_RAN="$(echo "${OUT}" | sed -n 's/^PROFILE_RAN=//p' | tr -d '[:space:]' | tail -1)"
+PLANT_RAN="$(echo "${OUT}" | sed -n 's/^PLANT_RAN=//p' | tr -d '[:space:]' | tail -1)"
+DEFAULT_T="$(echo "${OUT}" | sed -n 's/^DEFAULT_TARGET=//p' | tr -d '[:space:]' | tail -1)"
+SSH_EN="$(echo "${OUT}" | sed -n 's/^SSH_ENABLED=//p' | tr -d '[:space:]' | tail -1)"
+F2B_EN="$(echo "${OUT}" | sed -n 's/^FAIL2BAN_ENABLED=//p' | tr -d '[:space:]' | tail -1)"
+GDM_EN="$(echo "${OUT}" | sed -n 's/^GDM_ENABLED=//p' | tr -d '[:space:]' | tail -1)"
+GNOME_ST="$(echo "${OUT}" | sed -n 's/^GNOME_SHELL_PKG=//p' | tr -d '[:space:]' | tail -1)"
+ACCESSORIES="$(echo "${OUT}" | sed -n 's/^GNOME_ACCESSORIES=//p' | tail -1)"
+EXTRAS="$(echo "${OUT}" | sed -n 's/^EXTRAS_IDS=//p' | tr -d '[:space:]' | tail -1)"
+[[ "${PROFILE_RAN}" == "yes" ]] && ok "B apply-install-profile.ran present" || bad "B apply-install-profile never ran (no .ran marker)"
+[[ "${PLANT_RAN}" == "yes" ]] && ok "B plant-extras-ids.ran present" || bad "B plant-extras-ids.ran missing"
+[[ -n "${EXTRAS}" ]] && ok "B packagechooser-ids populated (${EXTRAS})" || bad "B packagechooser-ids empty (Extras GS propagation failed)"
+EXPECTED_PROFILE="${E2E_EXPECTED_PROFILE:-}"
+if [[ -n "${EXPECTED_PROFILE}" ]]; then
+  [[ "${PROFILE}" == "${EXPECTED_PROFILE}" ]] \
+    && ok "B install-profile matches expected (${EXPECTED_PROFILE})" \
+    || bad "B install-profile=${PROFILE} != expected=${EXPECTED_PROFILE}"
+fi
+if [[ "${PROFILE}" == "missing" || -z "${PROFILE}" ]]; then
+  bad "B install-profile missing (apply-install-profile did not write marker)"
+elif [[ "${PROFILE}" == "headless" ]]; then
+  ok "B install-profile=headless"
+  echo "${DEFAULT_T}" | grep -q 'multi-user' && ok "B headless default multi-user.target" || bad "B headless default target=${DEFAULT_T}"
+  echo "${SSH_EN}" | grep -qE 'enabled|static' && ok "B headless ssh enabled" || bad "B headless ssh not enabled (${SSH_EN})"
+  echo "${F2B_EN}" | grep -qE 'enabled|static' && ok "B headless fail2ban enabled" || bad "B headless fail2ban not enabled (${F2B_EN})"
+  echo "${GDM_EN}" | grep -qE 'masked|absent|disabled|not-found' && ok "B headless gdm not active unit (${GDM_EN})" || bad "B headless gdm still enabled (${GDM_EN})"
+  [[ "${GNOME_ST}" != "installed" ]] && ok "B headless gnome-shell purged/absent" || bad "B headless gnome-shell still installed"
+  [[ -z "${ACCESSORIES// }" ]] && ok "B headless no gnome-accessories pkgs" || wrn "B headless accessories still present: ${ACCESSORIES}"
+else
+  ok "B install-profile=${PROFILE}"
+  echo "${DEFAULT_T}" | grep -q 'graphical' && ok "B desktop default graphical.target" || wrn "B desktop default target=${DEFAULT_T}"
+  [[ "${GNOME_ST}" == "installed" ]] && ok "B desktop gnome-shell present" || bad "B desktop gnome-shell missing"
+  # Desktop e2e must check Extras → OpenSSH (default off). If SSH reached here, expect enabled+fail2ban.
+  echo "${SSH_EN}" | grep -qE 'enabled|static' && ok "B desktop ssh enabled (Extras ssh checked)" || wrn "B desktop ssh not enabled — enable Extras ssh for SSH e2e"
+  if echo "${SSH_EN}" | grep -qE 'enabled|static'; then
+    echo "${F2B_EN}" | grep -qE 'enabled|static' && ok "B desktop fail2ban enabled with ssh" || bad "B fail2ban missing while ssh enabled"
+  fi
+  if echo ",${EXTRAS}," | grep -q ',gnome-accessories,'; then
+    echo "${ACCESSORIES}" | grep -q 'gnome-characters' && ok "B gnome-accessories packages present" || bad "B gnome-accessories selected but pkgs missing"
+  else
+    echo "${ACCESSORIES}" | grep -q 'gnome-characters' && wrn "B gnome-accessories pkgs present without Extras id" || ok "B gnome-accessories absent (default)"
+  fi
+fi
 
 # C
 echo "${OUT}" | grep -q 'TARGET=active' && ok "C marvinos.target active" || bad "C marvinos.target not active"
@@ -219,9 +281,13 @@ if [[ -z "${DEBIAN_STR}" ]]; then
 else
   bad "H Debian branding strings still present: ${DEBIAN_STR:0:200}"
 fi
-echo "${OUT}" | grep -q "GDM_LOGO=logo='/usr/share/images/vendor-logos/logo-text-version-64.png'" \
-  && ok "H GDM greeter logo path is vendor-logos" || wrn "H GDM logo path unexpected"
-echo "${OUT}" | grep -qi 'GDM_BG=.*marvinos' && ok "H GDM dconf background MarvinOS" || wrn "H GDM dconf background not clearly MarvinOS"
+if [[ "${PROFILE}" == "headless" ]]; then
+  ok "H headless — GDM greeter/dconf absent by design"
+else
+  echo "${OUT}" | grep -q "GDM_LOGO=logo='/usr/share/images/vendor-logos/logo-text-version-64.png'" \
+    && ok "H GDM greeter logo path is vendor-logos" || wrn "H GDM logo path unexpected"
+  echo "${OUT}" | grep -qi 'GDM_BG=.*marvinos' && ok "H GDM dconf background MarvinOS" || wrn "H GDM dconf background not clearly MarvinOS"
+fi
 
 note "SUMMARY pass=${pass} fail=${fail} warn=${warn}"
 [[ "${fail}" -eq 0 ]]

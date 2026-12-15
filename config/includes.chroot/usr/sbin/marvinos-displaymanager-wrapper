@@ -1,0 +1,22 @@
+#!/bin/bash
+set +e
+IDS="${MARVINOS_EXTRAS_IDS:-}"
+if [[ -z "$IDS" && -f /var/lib/marvinos/packagechooser-ids ]]; then
+  IDS="$(tr -d '[:space:]' </var/lib/marvinos/packagechooser-ids 2>/dev/null || true)"
+fi
+if [[ -z "$IDS" && -f /tmp/marvinos-extras-ids ]]; then
+  IDS="$(tr -d '[:space:]' </tmp/marvinos-extras-ids 2>/dev/null || true)"
+fi
+# Fall back to install-profile marker written earlier in the same Calamares run
+if [[ -z "$IDS" ]]; then
+  # shellcheck source=/dev/null
+  . /usr/sbin/marvinos-calamares-root.sh 2>/dev/null || true
+  root="$(marvinos_resolve_calamares_root 2>/dev/null || true)"
+  if [[ -n "$root" && -f "$root/var/lib/marvinos/install-profile" ]]; then
+    if grep -qx headless "$root/var/lib/marvinos/install-profile" 2>/dev/null; then
+      IDS="headless,ssh"
+    fi
+  fi
+fi
+export MARVINOS_EXTRAS_IDS="$IDS"
+exec /usr/sbin/marvinos-displaymanager "$@"

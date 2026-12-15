@@ -1,0 +1,8 @@
+#!/bin/bash
+set +e
+IDS="${MARVINOS_EXTRAS_IDS:-}"
+[[ -z "$IDS" && -f /var/lib/marvinos/packagechooser-ids ]] && IDS="$(tr -d '[:space:]' </var/lib/marvinos/packagechooser-ids)"
+[[ -z "$IDS" && -f /tmp/marvinos-extras-ids ]] && IDS="$(tr -d '[:space:]' </tmp/marvinos-extras-ids)"
+export MARVINOS_EXTRAS_IDS="$IDS"
+export MARVINOS_USERNAME="${MARVINOS_USERNAME:-}"
+exec /usr/sbin/marvinos-apply-extras "$@"

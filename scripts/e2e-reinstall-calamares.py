@@ -334,7 +334,11 @@ def main() -> None:
     time.sleep(2.0)
     t = shot_ocr(s, "extras0")
 
-    # Extras
+    # Extras — check OpenSSH (2nd box; default off) for guest SSH verify
+    focus_title(s)
+    for _ in range(2):
+        key(s, "tab", pause=0.15)
+    key(s, "spc", pause=0.25)
     focus_title(s)
     alt_n(s)
     time.sleep(2.0)

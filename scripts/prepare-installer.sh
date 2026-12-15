@@ -112,6 +112,8 @@ chmod +x "${CHROOT}/usr/sbin/marvinos-wait-for-setup" 2>/dev/null || true
 chmod +x "${CHROOT}/usr/sbin/marvinos-install-offline-bundle" 2>/dev/null || true
 chmod +x "${CHROOT}/usr/sbin/marvinos-remove-live-installer" 2>/dev/null || true
 chmod +x "${CHROOT}/usr/sbin/marvinos-apply-extras" 2>/dev/null || true
+chmod +x "${CHROOT}/usr/sbin/marvinos-apply-install-profile" 2>/dev/null || true
+chmod +x "${CHROOT}/usr/sbin/marvinos-displaymanager" 2>/dev/null || true
 chmod +x "${CHROOT}/usr/share/calamares/helpers/calamares-bootloader-config" 2>/dev/null || true
 
 # Stage NVIDIA .run + EULA, Ollama models, Piper voices onto the ISO (includes.binary).

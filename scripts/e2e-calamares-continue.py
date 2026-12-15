@@ -256,12 +256,18 @@ def do_users(s) -> str:
 
 def do_extras(s) -> str:
     print("EXTRAS", flush=True)
-    # Uncheck random-wipe if present — click near known area then Alt+N
-    # Prefer keyboard: look for wipe then Space when focused is hard; one careful click
+    # Order: Headless, OpenSSH, Accessories, Wipe, Firmware, Flathub, Snap, NOPASSWD.
+    # Desktop e2e: check OpenSSH (default off); leave wipe unchecked (default off).
     t = shot(s, "extras_pre")
-    if "wipe" in t or "random" in t:
-        # leave default handling — skill says uncheck; try a mid-list click then Space
-        abs_click(s, 400, 420)
+    focus_title(s)
+    # Tab to OpenSSH row (2nd checkbox) → Space to enable SSH+fail2ban for guest verify
+    for _ in range(2):
+        key(s, "tab", pause=0.15)
+    key(s, "spc", pause=0.25)
+    # If wipe somehow checked, Tab to wipe (2 more) and Space to clear — defaults are off
+    if "wipe" in t and "checked" in t:
+        for _ in range(2):
+            key(s, "tab", pause=0.15)
         key(s, "spc", pause=0.2)
     focus_title(s)
     alt_n(s)

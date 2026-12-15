@@ -33,11 +33,65 @@ save_to() {
   fi
 }
 
+release_target_root() {
+  local root="$1"
+  [[ -d "$root" && "$root" != "/" ]] || return 0
+  # Find any lingering processes started inside chroot (e.g. gpg-agent,
+  # dirmngr, dbus-daemon, ostree/flatpak helpers) whose root/cwd/open fd is
+  # inside $root, so Calamares `umount` does not fail with EBUSY.
+  local pids=()
+  local p pid comm r c fd target
+  for p in /proc/[0-9]*; do
+    pid="${p#/proc/}"
+    [[ "$pid" == "$$" || "$pid" == "$PPID" ]] && continue
+    comm="$(cat "$p/comm" 2>/dev/null || true)"
+    r="$(readlink -f "$p/root" 2>/dev/null || true)"
+    if [[ "$r" == "$root" || "$r" == "$root/"* ]]; then
+      pids+=("$pid")
+      continue
+    fi
+    case "$comm" in
+      calamares|systemd|init|Xorg|gnome-shell|gdm*|bash|sh) continue ;;
+    esac
+    c="$(readlink -f "$p/cwd" 2>/dev/null || true)"
+    if [[ "$c" == "$root" || "$c" == "$root/"* ]]; then
+      pids+=("$pid")
+      continue
+    fi
+    for fd in "$p"/fd/*; do
+      target="$(readlink -f "$fd" 2>/dev/null || true)"
+      if [[ "$target" == "$root/"* ]]; then
+        pids+=("$pid")
+        break
+      fi
+    done
+  done
+  if ((${#pids[@]})); then
+    echo "marvinos-save-session-log: stopping chroot holders on $root: ${pids[*]}" >&2
+    kill -TERM "${pids[@]}" 2>/dev/null || true
+    sleep 1
+    kill -KILL "${pids[@]}" 2>/dev/null || true
+  fi
+  if command -v fuser >/dev/null 2>&1; then
+    # Log remaining holders if any (do not blindly kill calamares)
+    fuser -vm "$root" 2>&1 | head -20 >>/var/log/marvinos/pre-umount-holders.log || true
+  fi
+  sync
+  udevadm settle 2>/dev/null || true
+}
+
 for d in /tmp/calamares-root-* /var/tmp/calamares-root-*; do
-  [[ -d "$d/etc" ]] && save_to "$d"
+  if [[ -d "$d/etc" ]]; then
+    save_to "$d"
+    release_target_root "$d"
+  fi
 done
 while read -r mp; do
-  [[ -f "$mp/etc/os-release" ]] && save_to "$mp"
+  if [[ -f "$mp/etc/os-release" ]]; then
+    save_to "$mp"
+    release_target_root "$mp"
+  fi
 done < <(findmnt -nlo TARGET -t btrfs,ext4 2>/dev/null | grep -E '^/(tmp|var/tmp)/' || true)
 
+sync
 exit 0

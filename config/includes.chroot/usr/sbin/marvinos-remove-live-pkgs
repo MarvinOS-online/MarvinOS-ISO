@@ -4,6 +4,7 @@
 # Runs on the live host with dontChroot:true and target ROOT=${ROOT}.
 # Always exit 0 — never fail the Calamares install over apt quirks.
 set +e
+unset LD_PRELOAD
 
 # --- always-on host trace (even when ROOT missing) ---
 mkdir -p /var/log/marvinos /tmp

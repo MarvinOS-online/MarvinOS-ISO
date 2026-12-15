@@ -3,37 +3,41 @@
 # Selected ids come from packagechooserq via GlobalStorage expansion:
 #   MARVINOS_EXTRAS_IDS=${gs[packagechooser_packagechooserq]}
 # Never fail the Calamares install over apt/network quirks.
+# Headless / SSH / desktop GNOME set: marvinos-apply-install-profile (runs earlier).
 set +e
+unset LD_PRELOAD
 
 log() { echo "marvinos-apply-extras: $*" >&2; }
 
-resolve_root() {
-  local cand
-  for cand in "${1:-}" "${ROOT:-}" "${MARVINOS_TARGET_ROOT:-}"; do
-    cand="${cand//\'/}"
-    cand="${cand//\"/}"
-    if [[ -n "${cand}" && -d "${cand}/etc" && -d "${cand}/usr" ]]; then
-      echo "${cand}"
-      return 0
-    fi
-  done
+# shellcheck source=/dev/null
+. /usr/sbin/marvinos-calamares-root.sh 2>/dev/null || true
+if ! declare -F marvinos_resolve_calamares_root >/dev/null 2>&1; then
+  marvinos_resolve_calamares_root() { return 1; }
+fi
+
+ROOT="$(marvinos_resolve_calamares_root "${1:-}" || true)"
+if [[ -z "$ROOT" ]]; then
   while read -r cand; do
     if [[ -d "${cand}/etc" && -d "${cand}/usr" ]]; then
-      echo "${cand}"
-      return 0
+      ROOT="$cand"
+      break
     fi
   done < <(find /tmp /var/tmp -maxdepth 1 -type d -name 'calamares-root-*' 2>/dev/null || true)
-  for cand in /tmp/calamares-root-* /var/tmp/calamares-root-* /tmp/calamares-*/root; do
-    if [[ -d "${cand}/etc" && -d "${cand}/usr" ]]; then
-      echo "${cand}"
-      return 0
-    fi
-  done
-  return 1
-}
-
-ROOT="$(resolve_root "${1:-}" || true)"
+fi
+# Late Calamares: / may already be the target (ignore boot=live on cmdline).
+if [[ -z "$ROOT" && -f /etc/debian_version && -d /usr/sbin ]]; then
+  ROOT=/
+fi
 IDS="${MARVINOS_EXTRAS_IDS:-}"
+if [[ -z "$IDS" && -n "$ROOT" && -f "$ROOT/var/lib/marvinos/packagechooser-ids" ]]; then
+  IDS="$(tr -d '[:space:]' <"$ROOT/var/lib/marvinos/packagechooser-ids" 2>/dev/null || true)"
+fi
+if [[ -z "$IDS" && -f /var/lib/marvinos/packagechooser-ids ]]; then
+  IDS="$(tr -d '[:space:]' </var/lib/marvinos/packagechooser-ids 2>/dev/null || true)"
+fi
+if [[ -z "$IDS" && -f /tmp/marvinos-extras-ids ]]; then
+  IDS="$(tr -d '[:space:]' </tmp/marvinos-extras-ids 2>/dev/null || true)"
+fi
 INSTALL_USER="${MARVINOS_USERNAME:-${USER:-}}"
 
 if [[ -z "$ROOT" || ! -d "$ROOT" ]]; then
@@ -54,14 +58,29 @@ has_id() {
 }
 
 in_target() {
-  chroot "$ROOT" "$@"
+  if [[ "$ROOT" == "/" ]]; then
+    "$@"
+  else
+    chroot "$ROOT" "$@"
+  fi
+}
+
+is_headless() {
+  has_id headless && return 0
+  local p
+  p="$(tr -d '[:space:]' <"$ROOT/var/lib/marvinos/install-profile" 2>/dev/null || true)"
+  [[ "$p" == "headless" ]] && return 0
+  [[ -f "$ROOT/var/lib/marvinos/headless" ]] && return 0
+  return 1
 }
 
 log "ids=${IDS:-<none>} root=$ROOT user=${INSTALL_USER:-<none>}"
 
 mkdir -p "$ROOT/var/lib/marvinos" /var/lib/marvinos
-echo "$IDS" >"$ROOT/var/lib/marvinos/packagechooser-ids"
-echo "$IDS" >/var/lib/marvinos/packagechooser-ids
+if [[ -n "$IDS" ]]; then
+  echo "$IDS" >"$ROOT/var/lib/marvinos/packagechooser-ids"
+  echo "$IDS" >/var/lib/marvinos/packagechooser-ids 2>/dev/null || true
+fi
 echo "$INSTALL_USER" >"$ROOT/var/lib/marvinos/extras-username" 2>/dev/null || true
 
 # Soft apt update: never fail Calamares; prefer local packages already in the image.
@@ -79,6 +98,17 @@ soft_apt_update() {
   fi
 }
 
+HEADLESS=0
+if is_headless; then
+  HEADLESS=1
+  log "headless profile — ignoring flathub/snap/gnome-accessories"
+fi
+
+ACCESSORIES_PKGS=(
+  gnome-characters gnome-clocks gnome-calendar gnome-weather gnome-contacts
+  gnome-connections gnome-snapshot gnome-font-viewer simple-scan gnome-backgrounds
+)
+
 # --- apt packages (many already in squashfs via marvinos-firmware.list) ---
 pkgs=()
 if has_id nonfree-firmware; then
@@ -89,27 +119,46 @@ if has_id nonfree-firmware; then
     firmware-sof-signed amd64-microcode intel-microcode
   )
 fi
-if has_id flathub; then
-  pkgs+=(
-    flatpak xdg-desktop-portal xdg-desktop-portal-gnome
-    xdg-desktop-portal-gtk gnome-software gnome-software-plugin-flatpak
-  )
-fi
-if has_id snap; then
-  pkgs+=(snapd gnome-software gnome-software-plugin-snap)
+if ((HEADLESS == 0)); then
+  if has_id flathub; then
+    pkgs+=(
+      flatpak xdg-desktop-portal xdg-desktop-portal-gnome
+      xdg-desktop-portal-gtk gnome-software gnome-software-plugin-flatpak
+    )
+  fi
+  if has_id snap; then
+    pkgs+=(snapd gnome-software gnome-software-plugin-snap)
+  fi
+  if has_id gnome-accessories; then
+    pkgs+=("${ACCESSORIES_PKGS[@]}")
+  fi
 fi
 
 if ((${#pkgs[@]})); then
-  log "ensuring: ${pkgs[*]}"
-  soft_apt_update
-  in_target apt-get install -y --no-install-recommends "${pkgs[@]}" \
-    || log "apt install had errors (continuing — packages may already be present)"
+  miss_pkgs=()
+  for p in "${pkgs[@]}"; do
+    in_target dpkg-query -W -f='${Status}\n' "$p" 2>/dev/null | grep -q 'install ok installed' || miss_pkgs+=("$p")
+  done
+  if ((${#miss_pkgs[@]})); then
+    log "ensuring missing: ${miss_pkgs[*]}"
+    soft_apt_update
+    DEBIAN_FRONTEND=noninteractive in_target apt-get install -y --no-install-recommends "${miss_pkgs[@]}" \
+      || log "apt install had errors (continuing — packages may already be present)"
+  else
+    log "all ${#pkgs[@]} extras packages already installed"
+  fi
 fi
 
 # Always ensure microcode on the target (security baseline), even if Extras skipped.
-soft_apt_update
-in_target apt-get install -y --no-install-recommends intel-microcode amd64-microcode \
-  || log "microcode install skipped/failed (continuing)"
+miss_ucode=()
+for p in intel-microcode amd64-microcode; do
+  in_target dpkg-query -W -f='${Status}\n' "$p" 2>/dev/null | grep -q 'install ok installed' || miss_ucode+=("$p")
+done
+if ((${#miss_ucode[@]})); then
+  soft_apt_update
+  DEBIAN_FRONTEND=noninteractive in_target apt-get install -y --no-install-recommends "${miss_ucode[@]}" \
+    || log "microcode install skipped/failed (continuing)"
+fi
 
 if has_id nonfree-firmware; then
   shopt -s nullglob
@@ -123,7 +172,7 @@ if has_id nonfree-firmware; then
 fi
 
 # --- Flathub (local .flatpakrepo; do not require network for remote-add) ---
-if has_id flathub; then
+if ((HEADLESS == 0)) && has_id flathub; then
   mkdir -p "$ROOT/etc/flatpak/remotes.d" "$ROOT/usr/share/marvinos"
   cat >"$ROOT/etc/flatpak/remotes.d/flathub.flatpakrepo" <<'EOF'
 [Flatpak Repo]
@@ -145,7 +194,7 @@ EOF
 fi
 
 # --- Snap (enable only; store/seed refresh is online-only and must not fail install) ---
-if has_id snap; then
+if ((HEADLESS == 0)) && has_id snap; then
   in_target systemctl enable snapd.socket 2>/dev/null \
     || in_target systemctl enable snapd 2>/dev/null \
     || log "snapd enable skipped"

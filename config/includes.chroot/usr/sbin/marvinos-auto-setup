@@ -17,6 +17,8 @@ MARKER=/var/lib/marvinos/setup-completed
 PHASE=/var/lib/marvinos/auto-setup.phase
 LOG=/var/log/marvinos-auto-setup.log
 NEED=/var/lib/marvinos/needs-setup
+INSTALL_PROFILE="$(tr -d '[:space:]' </var/lib/marvinos/install-profile 2>/dev/null || true)"
+INSTALL_PROFILE="${INSTALL_PROFILE:-desktop}"
 
 mkdir -p /var/lib/marvinos /var/log
 exec >>"${LOG}" 2>&1
@@ -34,6 +36,7 @@ fi
 # Always try the real console/TTY as well as plymouth. On QEMU/bochs the
 # framebuffer often freezes on early dmesg; plymouth may be gone or invisible
 # while auto-setup is still working — console lines are the fallback.
+# Headless (no GDM): these console lines are the primary progress UI.
 console_msg() {
   local text="$1"
   printf '%s\n' "MarvinOS: ${text}" >/dev/console 2>/dev/null || true
@@ -42,6 +45,12 @@ console_msg() {
     printf '%s\n' "MarvinOS: ${text}" >"${t}" 2>/dev/null || true
   done
 }
+
+log "install-profile=${INSTALL_PROFILE}"
+if [[ "${INSTALL_PROFILE}" == "headless" ]] || [[ -f /var/lib/marvinos/headless ]]; then
+  log "headless profile — no GDM hold; console/SSH progress only"
+  console_msg "headless auto-setup starting (no graphical login)"
+fi
 
 plymouth_msg() {
   if command -v plymouth >/dev/null 2>&1; then

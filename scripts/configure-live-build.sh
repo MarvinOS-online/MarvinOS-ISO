@@ -28,6 +28,8 @@ mkdir -p "${LIST_DIR}"
   echo "user-setup"
   echo "sudo"
   echo "openssh-server"
+  # Couples with openssh; apply-install-profile enables/disables both from Extras.
+  echo "fail2ban"
   echo "network-manager"
   echo "curl"
   echo "wget"
@@ -48,25 +50,49 @@ firefox-esr
 EOF
     ;;
   gnome)
-    # Minimal shell for the installer image (not task-gnome-desktop / gnome metapackage)
+    # Default desktop GNOME set (must stay in sync with marvinos-apply-install-profile
+    # DESKTOP_PKGS; headless profile purges GUI packages on the target).
     cat > "${LIST_DIR}/marvinos-desktop.list.chroot" <<'EOF'
 gdm3
 gnome-shell
 gnome-session
 gnome-settings-daemon
-gnome-disk-utility
+gnome-control-center
+nautilus
+adwaita-icon-theme
 gnome-terminal
-network-manager
-network-manager-gnome
+gnome-text-editor
+gnome-calculator
+loupe
+file-roller
+gnome-system-monitor
+gnome-disk-utility
+baobab
+gnome-logs
+gnome-sushi
+evince
+zenity
+yelp
 gnome-keyring
+libpam-gnome-keyring
 gvfs
 gvfs-backends
+gvfs-fuse
+gnome-screenshot
+gnome-tweaks
+gnome-shell-extensions
+gnome-shell-extension-manager
+gnome-shell-extension-prefs
+gnome-browser-connector
+gnome-software
+gnome-software-plugin-deb
+network-manager
+network-manager-gnome
 pipewire-audio
 wireplumber
 dconf-cli
 libglib2.0-bin
 fonts-cantarell
-adwaita-icon-theme
 desktop-base
 xwayland
 at-spi2-core

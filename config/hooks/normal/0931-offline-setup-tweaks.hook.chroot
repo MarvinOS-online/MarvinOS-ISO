@@ -42,5 +42,7 @@ fi
 
 chmod +x /usr/sbin/marvinos-install-offline-bundle 2>/dev/null || true
 chmod +x /usr/sbin/marvinos-auto-setup /usr/sbin/marvinos-wait-for-setup 2>/dev/null || true
+chmod +x /usr/sbin/marvinos-apply-extras /usr/sbin/marvinos-apply-install-profile \
+  /usr/sbin/marvinos-displaymanager 2>/dev/null || true
 
 echo "offline-setup tweaks complete"

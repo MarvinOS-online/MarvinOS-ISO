@@ -75,12 +75,47 @@ User-facing reminders live in:
 
 - Calamares slideshow: `config/includes.chroot/etc/calamares/branding/marvinos/show.qml`
 - Desktop note: `config/includes.chroot/etc/skel/Desktop/Finish-MarvinOS-Setup.txt`
-- Extras page copy: `packagechooser.conf`
+- Extras page copy: `packagechooser.conf` / `packagechooserq.qml`
+
+### Install profile + Extras (Calamares)
+
+Live ISO always boots a full GNOME desktop for Calamares. The **installed**
+system profile is chosen on Extras:
+
+| Extras id | Default | Effect |
+|---|---|---|
+| `headless` | off | Purge GNOME/GDM on target; `multi-user.target`; force OpenSSH + fail2ban; ignore Flathub/Snap/`gnome-accessories` |
+| `ssh` | off | Desktop: install/enable OpenSSH **and** fail2ban when checked; disable/purge both when unchecked. Headless always forces SSH + fail2ban |
+| `gnome-accessories` | off | Optional GNOME apps (Characters/Clocks/Calendar/…); desktop only |
+| `luks-wipe` / `nonfree-firmware` / `flathub` / `snap` / `passwordless-sudo` | as today | Unchanged (Flathub/Snap ignored when headless) |
+
+Implementation:
+
+- Default desktop package set: `config/package-lists/marvinos-desktop.list.chroot`
+- Profile script: `marvinos-apply-install-profile` (before DM; writes
+  `/var/lib/marvinos/install-profile`)
+- DM substitute: `marvinos-displaymanager` (no-op when headless)
+- Accessories / Flathub / Snap: `marvinos-apply-extras`
+- Marker: `install-profile=desktop|headless`; headless also touches `headless`
+- **Shellprocess footguns:**
+  1. **Calamares 3.3 `instances:` requirement:** every `shellprocess@<id>` in `settings.conf` `sequence:` MUST have a matching entry in `instances:` (`id`, `module: shellprocess`, `config: shellprocess_<id>.conf`) — without it, Calamares silently skips ALL `shellprocess@*` jobs!
+  2. Never put `${gs[…]}` / `${ROOT}` on a job that must run — undefined → Calamares silently skips the command. Keep GS expansion isolated in `shellprocess@marvinos-plant-extras-ids-from-gs`, with always-run `marvinos-plant-extras-ids` / `marvinos-apply-install-profile` / `marvinos-displaymanager` / `marvinos-apply-extras` behind it.
+  3. **Headless purge safety:** `marvinos-desktop` depends on `wireplumber` + `gir1.2-gtk-4.0`/`adw-1` (`adwaita-icon-theme`, `at-spi2-core`), so `HEADLESS_PURGE_PKGS` must purge only display/session/shell/GUI-app packages (`gdm3`, `gnome-shell`, `gnome-session*`, `nautilus`, `xwayland`, etc.) and filter to installed packages only.
+  4. **`LD_PRELOAD` show-password helper (`libmarvinos-showpw.so`):** `scripts/marvinos-showpw.cpp` MUST strip itself from `LD_PRELOAD` in its constructor so Calamares child processes (`chroot`, `dpkg`, `apt-get`, `shellprocess`) never inherit it; otherwise `remove-live` purging `calamares`/`libqt6widgets6` crashes every subsequent `chroot` command with exit 127 (`missing libQt6Widgets.so.6`).
+- **Package lists:** `scripts/configure-live-build.sh` **rewrites** `marvinos-base.list.chroot` and `marvinos-desktop.list.chroot` on every configure — edit that script (not only the list files) when adding base or desktop packages.
+
+**E2E desktop:** check Extras → **OpenSSH server (+ fail2ban)** so
+`e2e-verify-guest.sh` can SSH in (SSH is off by default on desktop).
+
+**Headless firstboot:** `marvinos-setup-firstboot.service` is
+`WantedBy=multi-user.target` (and graphical); auto-setup runs without GDM.
+Finish-setup desktop UX is N/A on headless — use console/SSH + logs.
 
 ### 2) Stack configure (`marvinos-setup`) — after first boot
 
 **Default on installed systems:** `marvinos-setup-firstboot.service` runs
-`/usr/sbin/marvinos-auto-setup` before GDM (`Before=display-manager.service`).
+`/usr/sbin/marvinos-auto-setup` before GDM when present
+(`Before=display-manager.service`; also via `multi-user.target` for headless).
 Vocabulary after Calamares:
 
 | Step | What happens |
@@ -339,6 +374,7 @@ test -f /var/lib/marvinos/offline-bundle-installed
 cat /var/lib/marvinos/offline-bundle-installed
 # expect components mentioning: ollama-models qdrant pip-wheels vision whisper
 # (and ollama-bin / nvidia / piper / licenses as staged)
+cat /var/lib/marvinos/install-profile   # desktop | headless
 ```
 
 ### B — Package + mode
@@ -348,6 +384,11 @@ dpkg-query -W -f='${Package} ${Version}\n' marvinos-desktop
 # pin must be ≥ the deb restaged into this ISO (see latest AIFS reply in this file)
 grep -E '^MARVINOS_MODE=' /etc/marvinos/system.env
 # full provider: MARVINOS_MODE=full (thin only when intentionally thin)
+# Profile / SSH (desktop e2e must have checked Extras ssh):
+systemctl get-default   # graphical.target (desktop) or multi-user.target (headless)
+systemctl is-enabled ssh fail2ban
+# headless: no gnome-shell / gdm3; desktop: gnome-shell installed; accessories only if Extras id set
+dpkg-query -W gnome-shell gdm3 2>/dev/null || true
 ```
 
 ### C — systemd stack

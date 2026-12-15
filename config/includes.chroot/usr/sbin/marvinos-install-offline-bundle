@@ -93,6 +93,29 @@ log() {
 
 log "target ROOT=${TARGET_ROOT}"
 
+# Defense: if dedicated shellprocess@marvinos-apply-install-profile did not
+# already run (no apply-install-profile.ran marker), apply profile/extras here
+# with the resolved target root. Skip when already applied (e.g. normal
+# Calamares sequence or first-boot re-entry).
+export MARVINOS_TARGET_ROOT="${TARGET_ROOT}"
+export ROOT="${TARGET_ROOT}"
+if [[ ! -f "${TARGET_ROOT}/var/log/marvinos/apply-install-profile.ran" ]]; then
+  for helper in \
+    marvinos-plant-extras-ids \
+    marvinos-apply-install-profile \
+    marvinos-displaymanager \
+    marvinos-apply-extras
+  do
+    if [[ -x "/usr/sbin/${helper}" ]]; then
+      log "fallback running ${helper} against ${TARGET_ROOT}"
+      "/usr/sbin/${helper}" "${TARGET_ROOT}" >>"${HOST_TRACE}" 2>&1 \
+        || log "${helper} exited $? (continuing)"
+    fi
+  done
+else
+  log "install-profile already applied ($(cat "${TARGET_ROOT}/var/log/marvinos/apply-install-profile.ran" 2>/dev/null | head -c 120))"
+fi
+
 MOUNTED_BY_US=""
 cleanup() {
   if [[ -n "${MOUNTED_BY_US}" ]]; then
@@ -252,7 +275,7 @@ if [[ -d "${BUNDLE}/ollama/models" ]]; then
     cp -a "${BUNDLE}/ollama/expected-models.txt" \
       "${TARGET_ROOT}/var/lib/marvinos/ollama/expected-models.txt"
   fi
-  # DATA_ROOT mirror (AIFS may use either casing)
+  # DATA_ROOT mirror (AIFS may use either casing) — reflink on btrfs is instant
   for data_dest in \
     "${TARGET_ROOT}/opt/MarvinOS_Data/ollama/models" \
     "${TARGET_ROOT}/opt/marvinos_data/ollama/models"
@@ -260,11 +283,7 @@ if [[ -d "${BUNDLE}/ollama/models" ]]; then
     mkdir -p "${data_dest}"
     if [[ ! -d "${data_dest}/blobs" ]] || [[ -z "$(ls -A "${data_dest}/blobs" 2>/dev/null || true)" ]]; then
       log "mirroring models → ${data_dest#"${TARGET_ROOT}"}"
-      if command -v rsync >/dev/null 2>&1; then
-        rsync -a "${dest}/" "${data_dest}/"
-      else
-        cp -a "${dest}/." "${data_dest}/"
-      fi
+      cp -a --reflink=auto "${dest}/." "${data_dest}/"
     fi
   done
   fix_ollama_models_tree "${dest}"
@@ -318,9 +337,15 @@ plant_offline_root() {
 }
 
 plant_offline_root "${TARGET_ROOT}/var/cache/marvinos/offline"
-plant_offline_root "${TARGET_ROOT}/usr/share/marvinos/offline"
-mkdir -p "${TARGET_ROOT}/opt/MarvinOS_Data/offline"
-plant_offline_root "${TARGET_ROOT}/opt/MarvinOS_Data/offline"
+# Mirror inside the target btrfs volume with --reflink=auto (instant, zero extra blocks)
+for extra_root in \
+  "${TARGET_ROOT}/usr/share/marvinos/offline" \
+  "${TARGET_ROOT}/opt/MarvinOS_Data/offline"
+do
+  mkdir -p "${extra_root}"
+  cp -a --reflink=auto "${TARGET_ROOT}/var/cache/marvinos/offline/." "${extra_root}/"
+  log "offline root mirrored → ${extra_root#"${TARGET_ROOT}"}"
+done
 
 # Ollama binary also at well-known path if present
 if [[ -x "${BUNDLE}/ollama/bin/ollama" ]]; then

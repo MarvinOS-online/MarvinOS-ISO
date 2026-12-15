@@ -1,0 +1,325 @@
+#!/bin/bash
+# Apply install profile from Calamares Extras (headless vs desktop + SSH policy).
+# Selected ids: MARVINOS_EXTRAS_IDS=${gs[packagechooser_packagechooserq]}
+# Never fail the Calamares install.
+set +e
+unset LD_PRELOAD
+
+log() { echo "marvinos-apply-install-profile: $*" >&2; }
+
+# shellcheck source=/dev/null
+. /usr/sbin/marvinos-calamares-root.sh 2>/dev/null || true
+if ! declare -F marvinos_resolve_calamares_root >/dev/null 2>&1; then
+  marvinos_resolve_calamares_root() { return 1; }
+fi
+
+ROOT="$(marvinos_resolve_calamares_root "${1:-}" || true)"
+# Fallback: same discover path as marvinos-install-offline-bundle (proven late).
+if [[ -z "$ROOT" ]]; then
+  while read -r cand; do
+    if [[ -d "${cand}/etc" && -d "${cand}/usr" ]]; then
+      ROOT="$cand"
+      break
+    fi
+  done < <(find /tmp /var/tmp -maxdepth 1 -type d -name 'calamares-root-*' 2>/dev/null || true)
+fi
+if [[ -z "$ROOT" ]]; then
+  while read -r mp; do
+    if [[ -f "${mp}/etc/os-release" && -d "${mp}/usr/sbin" ]]; then
+      ROOT="$mp"
+      break
+    fi
+  done < <(findmnt -nlo TARGET -t btrfs,ext4 2>/dev/null | grep -E '^/(tmp|var/tmp)/' || true)
+fi
+# Late Calamares shellprocess often has / already as the target (chroot or
+# pivot) while /proc/cmdline still says boot=live — do NOT refuse ROOT=/.
+# These scripts only run from Calamares exec or manual repair.
+if [[ -z "$ROOT" && -f /etc/debian_version && -d /usr/sbin ]]; then
+  ROOT=/
+fi
+
+IDS="${MARVINOS_EXTRAS_IDS:-}"
+# Sticky / planted ids (check target first, then live sticky)
+if [[ -z "$IDS" && -n "$ROOT" && -f "$ROOT/var/lib/marvinos/packagechooser-ids" ]]; then
+  IDS="$(tr -d '[:space:]' <"$ROOT/var/lib/marvinos/packagechooser-ids" 2>/dev/null || true)"
+fi
+if [[ -z "$IDS" && -f /var/lib/marvinos/packagechooser-ids ]]; then
+  IDS="$(tr -d '[:space:]' </var/lib/marvinos/packagechooser-ids 2>/dev/null || true)"
+fi
+if [[ -z "$IDS" && -f /tmp/marvinos-extras-ids ]]; then
+  IDS="$(tr -d '[:space:]' </tmp/marvinos-extras-ids 2>/dev/null || true)"
+fi
+
+trace() {
+  {
+    echo "$(date -Is) $*"
+  } >>/tmp/marvinos-profile-wrapper.log 2>/dev/null || true
+  if [[ -n "${ROOT:-}" && -d "${ROOT}/var/log" ]]; then
+    mkdir -p "$ROOT/var/log/marvinos" 2>/dev/null || true
+    echo "$(date -Is) $*" >>"$ROOT/var/log/marvinos/profile-wrapper.log" 2>/dev/null || true
+  fi
+}
+
+if [[ -z "$ROOT" || ! -d "$ROOT" ]]; then
+  log "no target ROOT; skipping"
+  trace "no-root ids=${IDS:-} mounts:"
+  {
+    mount 2>/dev/null | grep -iE 'calamares|btrfs|mapper' | head -40 || true
+    ls -d /tmp/calamares-root-* /var/tmp/calamares-root-* 2>/dev/null || true
+  } >>/tmp/marvinos-profile-wrapper.log 2>/dev/null || true
+  exit 0
+fi
+log "resolved ROOT=$ROOT"
+trace "root=$ROOT ids=${IDS:-}"
+mkdir -p "$ROOT/var/log/marvinos" "$ROOT/var/lib/marvinos" 2>/dev/null || true
+# Always leave a ran-marker on the target so post-install forensics can tell
+# this job executed (vs Calamares silently skipping the shellprocess).
+printf 'ran %s ids=%s root=%s\n' "$(date -Is)" "${IDS:-<none>}" "$ROOT" \
+  >"$ROOT/var/log/marvinos/apply-install-profile.ran" 2>/dev/null || true
+cp -f /tmp/marvinos-profile-wrapper.log "$ROOT/var/log/marvinos/profile-wrapper.log" 2>/dev/null || true
+
+IDS="${IDS//\'/}"
+IDS="${IDS//\"/}"
+IDS="$(printf '%s' "$IDS" | tr -d '[:space:]')"
+
+has_id() {
+  local needle="$1"
+  [[ ",${IDS}," == *",${needle},"* ]]
+}
+
+in_target() {
+  if [[ "$ROOT" == "/" ]]; then
+    "$@"
+  else
+    chroot "$ROOT" "$@"
+  fi
+}
+
+soft_apt_update() {
+  local pages="$ROOT/etc/apt/sources.list.d/marvinos-aifs.list"
+  local pages_off=""
+  if [[ -f "$pages" ]]; then
+    pages_off="${pages}.marvinos-profile-off"
+    mv -f "$pages" "$pages_off" 2>/dev/null || pages_off=""
+  fi
+  in_target apt-get update -y >/dev/null 2>&1 || true
+  if [[ -n "$pages_off" && -f "$pages_off" ]]; then
+    mv -f "$pages_off" "$pages" 2>/dev/null || true
+  fi
+}
+
+# Default desktop GNOME set (must stay in sync with marvinos-desktop.list.chroot).
+DESKTOP_PKGS=(
+  gdm3 gnome-shell gnome-session gnome-settings-daemon gnome-control-center
+  nautilus adwaita-icon-theme gnome-terminal gnome-text-editor gnome-calculator
+  loupe file-roller gnome-system-monitor gnome-disk-utility baobab gnome-logs
+  gnome-sushi evince zenity yelp gnome-keyring libpam-gnome-keyring
+  gvfs gvfs-backends gvfs-fuse gnome-screenshot gnome-tweaks
+  gnome-shell-extensions gnome-shell-extension-manager gnome-shell-extension-prefs
+  gnome-browser-connector gnome-software gnome-software-plugin-deb
+  network-manager-gnome pipewire-audio wireplumber fonts-cantarell
+  desktop-base xwayland at-spi2-core
+)
+
+# Headless purge set: ONLY display/session/shell/GUI-app packages.
+# CRITICAL: Do NOT include wireplumber, pipewire-audio, adwaita-icon-theme,
+# at-spi2-core, or desktop-base — marvinos-desktop depends on wireplumber +
+# gir1.2-gtk-4.0/adw-1 (which pull adwaita/at-spi2-core), so purging those
+# would purge marvinos-desktop itself! Keeping desktop-base also preserves
+# MarvinOS vendor-logos alternatives.
+HEADLESS_PURGE_PKGS=(
+  gdm3 gnome-shell gnome-session gnome-session-bin gnome-session-common
+  gnome-settings-daemon gnome-control-center nautilus gnome-terminal
+  gnome-text-editor gnome-calculator loupe file-roller gnome-system-monitor
+  gnome-disk-utility baobab gnome-logs gnome-sushi evince zenity yelp
+  gnome-keyring libpam-gnome-keyring gvfs gvfs-backends gvfs-fuse
+  gnome-screenshot gnome-tweaks gnome-shell-extensions
+  gnome-shell-extension-manager gnome-shell-extension-prefs
+  gnome-browser-connector gnome-software gnome-software-plugin-deb
+  network-manager-gnome xwayland
+)
+
+# Optional accessories (also purged on headless).
+ACCESSORIES_PKGS=(
+  gnome-characters gnome-clocks gnome-calendar gnome-weather gnome-contacts
+  gnome-connections gnome-snapshot gnome-font-viewer simple-scan gnome-backgrounds
+)
+
+pkg_installed() {
+  in_target dpkg-query -W -f='${Status}\n' "$1" 2>/dev/null | grep -q 'install ok installed'
+}
+
+missing_pkgs() {
+  local p
+  for p in "$@"; do
+    pkg_installed "$p" || echo "$p"
+  done
+}
+
+installed_pkgs() {
+  local p
+  for p in "$@"; do
+    pkg_installed "$p" && echo "$p"
+  done
+}
+
+want_headless=0
+want_ssh=0
+if has_id headless; then
+  want_headless=1
+  want_ssh=1
+fi
+if has_id ssh; then
+  want_ssh=1
+fi
+
+mkdir -p "$ROOT/var/lib/marvinos" /var/lib/marvinos
+if [[ -n "$IDS" ]]; then
+  echo "$IDS" >"$ROOT/var/lib/marvinos/packagechooser-ids"
+  echo "$IDS" >/var/lib/marvinos/packagechooser-ids 2>/dev/null || true
+elif [[ ! -f "$ROOT/var/lib/marvinos/packagechooser-ids" ]]; then
+  echo "" >"$ROOT/var/lib/marvinos/packagechooser-ids"
+fi
+
+if ((want_headless)); then
+  profile=headless
+else
+  profile=desktop
+fi
+printf '%s\n' "$profile" >"$ROOT/var/lib/marvinos/install-profile"
+printf '%s\n' "$profile" >/var/lib/marvinos/install-profile 2>/dev/null || true
+log "profile=$profile ssh=$want_ssh ids=${IDS:-<none>} root=$ROOT"
+
+enable_ssh_fail2ban() {
+  local miss=()
+  mapfile -t miss < <(missing_pkgs openssh-server fail2ban)
+  if ((${#miss[@]})); then
+    soft_apt_update
+    in_target apt-get install -y --no-install-recommends "${miss[@]}" \
+      || log "openssh/fail2ban install had errors (continuing)"
+  fi
+  in_target systemctl unmask ssh.service 2>/dev/null || true
+  in_target systemctl unmask fail2ban.service 2>/dev/null || true
+  in_target systemctl enable ssh.service 2>/dev/null \
+    || in_target systemctl enable ssh 2>/dev/null \
+    || log "ssh enable skipped"
+  in_target systemctl enable fail2ban.service 2>/dev/null \
+    || in_target systemctl enable fail2ban 2>/dev/null \
+    || log "fail2ban enable skipped"
+  log "SSH + fail2ban enabled"
+}
+
+disable_ssh_fail2ban() {
+  in_target systemctl disable --now ssh.service 2>/dev/null || true
+  in_target systemctl disable --now ssh 2>/dev/null || true
+  in_target systemctl disable --now fail2ban.service 2>/dev/null || true
+  in_target systemctl disable --now fail2ban 2>/dev/null || true
+  in_target systemctl mask ssh.service 2>/dev/null || true
+  # Purge fail2ban when SSH not wanted; keep openssh-client. Soft purge server.
+  if pkg_installed fail2ban; then
+    in_target apt-get purge -y fail2ban 2>/dev/null || true
+  fi
+  if pkg_installed openssh-server; then
+    in_target apt-get purge -y openssh-server 2>/dev/null \
+      || log "openssh-server purge skipped (may be required by other pkgs)"
+  fi
+  in_target apt-get autoremove -y 2>/dev/null || true
+  log "SSH + fail2ban disabled/purged (desktop without ssh)"
+}
+
+reassert_branding() {
+  # Best-effort if desktop-base purge disrupted alternatives.
+  if [[ -x "$ROOT/usr/sbin/marvinos-apply-branding" ]]; then
+    in_target /usr/sbin/marvinos-apply-branding 2>/dev/null || true
+  fi
+  if [[ -d "$ROOT/usr/share/marvinos/logos" ]] || [[ -d "$ROOT/usr/share/images/marvinos-logos" ]]; then
+    in_target update-alternatives --auto vendor-logos 2>/dev/null || true
+  fi
+}
+
+if ((want_headless)); then
+  log "headless: purging GUI stack, multi-user default, SSH forced"
+  # Disable/mask display managers before purge so leftover units do not start.
+  for u in gdm3 gdm display-manager lightdm sddm; do
+    in_target systemctl disable --now "$u.service" 2>/dev/null || true
+    in_target systemctl mask "$u.service" 2>/dev/null || true
+  done
+  in_target systemctl set-default multi-user.target 2>/dev/null \
+    || log "set-default multi-user failed (continuing)"
+
+  purge_list=("${HEADLESS_PURGE_PKGS[@]}" "${ACCESSORIES_PKGS[@]}")
+  # Deduplicate AND filter to installed packages only (offline apt exits 100
+  # if an uninstalled package name is passed to apt-get purge).
+  declare -A seen=()
+  uniq=()
+  for p in "${purge_list[@]}"; do
+    [[ -n "${seen[$p]:-}" ]] && continue
+    seen[$p]=1
+    pkg_installed "$p" && uniq+=("$p")
+  done
+  if ((${#uniq[@]})); then
+    log "headless: purging ${#uniq[@]} GUI packages: ${uniq[*]}"
+    DEBIAN_FRONTEND=noninteractive in_target apt-get purge -y "${uniq[@]}" \
+      || log "GUI purge had errors (continuing)"
+    DEBIAN_FRONTEND=noninteractive in_target apt-get autoremove -y --purge 2>/dev/null || true
+  fi
+  if pkg_installed marvinos-desktop; then
+    log "headless: verified marvinos-desktop preserved"
+  else
+    log "ERROR: marvinos-desktop missing after headless purge!"
+  fi
+
+  # Re-mask after purge (units may have been removed/recreated).
+  for u in gdm3 gdm display-manager; do
+    in_target systemctl mask "$u.service" 2>/dev/null || true
+  done
+  in_target systemctl set-default multi-user.target 2>/dev/null || true
+
+  enable_ssh_fail2ban
+  reassert_branding
+
+  # Marker for firstboot / docs
+  printf 'headless\n' >"$ROOT/var/lib/marvinos/install-profile"
+  touch "$ROOT/var/lib/marvinos/headless" 2>/dev/null || true
+else
+  log "desktop: ensure default GNOME set"
+  miss_desk=()
+  mapfile -t miss_desk < <(missing_pkgs "${DESKTOP_PKGS[@]}")
+  if ((${#miss_desk[@]})); then
+    log "desktop: installing ${#miss_desk[@]} missing GNOME packages"
+    soft_apt_update
+    DEBIAN_FRONTEND=noninteractive in_target apt-get install -y --no-install-recommends "${miss_desk[@]}" \
+      || log "desktop package ensure had errors (continuing)"
+  else
+    log "desktop: all ${#DESKTOP_PKGS[@]} default GNOME packages already installed"
+  fi
+  in_target systemctl set-default graphical.target 2>/dev/null || true
+  in_target systemctl unmask gdm3.service 2>/dev/null || true
+  in_target systemctl unmask gdm.service 2>/dev/null || true
+  in_target systemctl unmask display-manager.service 2>/dev/null || true
+  rm -f "$ROOT/var/lib/marvinos/headless" 2>/dev/null || true
+
+  if ((want_ssh)); then
+    enable_ssh_fail2ban
+  elif [[ -z "$IDS" ]]; then
+    # Unknown Extras selection (sticky/GS miss). Do NOT purge — openssh+fail2ban
+    # ship enabled from the squashfs; wiping them caused "ssh on, fail2ban gone"
+    # when ids were empty after a successful profile run.
+    log "desktop with empty ids — leaving ssh/fail2ban as packaged"
+    enable_ssh_fail2ban
+  else
+    disable_ssh_fail2ban
+  fi
+fi
+
+# Defense: if SSH is enabled, fail2ban must be too.
+if in_target systemctl is-enabled ssh.service >/dev/null 2>&1 \
+  || in_target systemctl is-enabled ssh >/dev/null 2>&1; then
+  if ! in_target systemctl is-enabled fail2ban.service >/dev/null 2>&1 \
+    && ! in_target systemctl is-enabled fail2ban >/dev/null 2>&1; then
+    log "ssh enabled but fail2ban not — coupling fail2ban"
+    enable_ssh_fail2ban
+  fi
+fi
+
+exit 0

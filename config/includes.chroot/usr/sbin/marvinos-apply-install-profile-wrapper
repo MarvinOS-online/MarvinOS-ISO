@@ -1,0 +1,53 @@
+#!/bin/bash
+# Always-run entrypoint (shellprocess must invoke this with NO ${gs}/ ${ROOT}).
+# Recover Extras ids from sticky files / scrape; never rely on Calamares env.
+set +e
+log() { echo "marvinos-apply-install-profile-wrapper: $*" >&2; }
+
+{
+  echo "$(date -Is) wrapper-start argv=($*)"
+} >>/tmp/marvinos-profile-wrapper.log 2>/dev/null || true
+
+IDS="${MARVINOS_EXTRAS_IDS:-}"
+
+try_file() {
+  local f="$1"
+  [[ -z "$IDS" && -f "$f" ]] || return 0
+  IDS="$(tr -d '[:space:]' <"$f" 2>/dev/null || true)"
+}
+
+try_file /var/lib/marvinos/packagechooser-ids
+try_file /tmp/marvinos-extras-ids
+
+# Scrape Calamares session / debug dumps for the GS key (best-effort).
+if [[ -z "$IDS" ]]; then
+  while read -r f; do
+    [[ -f "$f" ]] || continue
+    val="$(grep -oE 'packagechooser_packagechooserq["'\'']?\s*[:=]\s*["'\''][^"'\'']+["'\'']' "$f" 2>/dev/null | head -1 || true)"
+    if [[ -n "$val" ]]; then
+      IDS="$(printf '%s' "$val" | sed -E 's/.*[:=]\s*["'\'']//;s/["'\'']$//;s/[[:space:]]//g')"
+      [[ -n "$IDS" ]] && break
+    fi
+    # YAML-ish: packagechooser_packagechooserq: headless,ssh,...
+    val="$(grep -E '^\s*packagechooser_packagechooserq:' "$f" 2>/dev/null | head -1 | sed 's/.*:[[:space:]]*//' | tr -d '\"'\''[:space:]' || true)"
+    if [[ -n "$val" && "$val" != "null" && "$val" != "~" ]]; then
+      IDS="$val"
+      break
+    fi
+  done < <(find /tmp /home /root /var/tmp -maxdepth 4 \( -name '*calamares*' -o -name 'session.log' -o -name 'GlobalStorage*' \) 2>/dev/null | head -80)
+fi
+
+# Last resort: if the live sticky from QML sync is missing, leave empty → desktop.
+log "ids=${IDS:-<none>} user=${MARVINOS_USERNAME:-}"
+mkdir -p /var/lib/marvinos /tmp
+printf '%s\n' "$IDS" >/var/lib/marvinos/packagechooser-ids 2>/dev/null || true
+printf '%s\n' "$IDS" >/tmp/marvinos-extras-ids 2>/dev/null || true
+export MARVINOS_EXTRAS_IDS="$IDS"
+export MARVINOS_USERNAME="${MARVINOS_USERNAME:-}"
+# Trace on live host for post-mortem
+{
+  echo "$(date -Is) wrapper ids=${IDS:-<none>} roots=$(echo /tmp/calamares-root-* 2>/dev/null)"
+  mount 2>/dev/null | grep -i calamares | head -20 || true
+} >>/tmp/marvinos-profile-wrapper.log 2>/dev/null || true
+
+exec /usr/sbin/marvinos-apply-install-profile "$@"

@@ -6,14 +6,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROXMOX="${E2E_PROXMOX:-root@10.9.0.54}"
 VMID="${E2E_VMID:-100}"
-ISO_NAME="${E2E_ISO_NAME:-MarvinOS-0.1-trixie-amd64-20261212-194032.iso}"
+ISO_NAME="${E2E_ISO_NAME:-MarvinOS-latest.iso}"
+# desktop (default) or headless — drives Extras checkboxes + postinstall ready OCR
+E2E_PROFILE="${E2E_PROFILE:-desktop}"
 # DHCP can move (.150 → .153 observed); override with E2E_GUEST_HOST or discover.
 GUEST_HOST="${E2E_GUEST_HOST:-10.9.0.153}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 OUT_DIR="${ROOT}/out"
-REPORT="${OUT_DIR}/e2e-report-${STAMP}.txt"
-LOG="${OUT_DIR}/e2e-run-${STAMP}.log"
-mkdir -p "${OUT_DIR}"
+REPORT="${OUT_DIR}/e2e-report-${E2E_PROFILE}-${STAMP}.txt"
+LOG="${OUT_DIR}/e2e-run-${E2E_PROFILE}-${STAMP}.log"
+REMOTE_SHOT_DIR="/tmp/e2e_shots_${E2E_PROFILE}_${STAMP}"
+LOCAL_SHOT_DIR="${OUT_DIR}/screenshots/${E2E_PROFILE}-${STAMP}"
+mkdir -p "${OUT_DIR}" "${LOCAL_SHOT_DIR}"
 
 RIGHTS=()
 WRONGS=()
@@ -30,6 +34,7 @@ scp_px() { scp -o BatchMode=yes "$@"; }
   echo "MarvinOS e2e run-and-report"
   echo "stamp=${STAMP}"
   echo "iso=${ISO_NAME}"
+  echo "profile=${E2E_PROFILE}"
   echo "started=$(date -Is)"
 } | tee -a "${REPORT}" "${LOG}"
 
@@ -48,7 +53,16 @@ die() {
 
 finish() {
   local ec="$1"
+  # Always collect phase screenshots (even on failure) for review
+  scp_px -r "${PROXMOX}:${REMOTE_SHOT_DIR}/." "${LOCAL_SHOT_DIR}/" >/dev/null 2>&1 || true
+  ln -sfn "${LOCAL_SHOT_DIR}" "${OUT_DIR}/screenshots/${E2E_PROFILE}-latest" 2>/dev/null || true
+  local nshots
+  nshots="$(find "${LOCAL_SHOT_DIR}" -maxdepth 1 -name '*.png' 2>/dev/null | wc -l | tr -d '[:space:]')"
   {
+    echo
+    echo "===== SCREENSHOTS (${nshots}) ====="
+    echo "dir=${LOCAL_SHOT_DIR}"
+    ls -1 "${LOCAL_SHOT_DIR}"/*.png 2>/dev/null || echo "(none)"
     echo
     echo "===== WENT RIGHT (${#RIGHTS[@]}) ====="
     if [[ ${#RIGHTS[@]} -eq 0 ]]; then echo "(none)"; else printf ' - %s\n' "${RIGHTS[@]}"; fi
@@ -108,8 +122,9 @@ right "e2e scripts synced to Proxmox /tmp"
 boot_and_english() {
   local attempt="$1"
   phase "boot-dvd-attempt-${attempt}"
+  ssh_px "rm -rf '${REMOTE_SHOT_DIR}' && mkdir -p '${REMOTE_SHOT_DIR}'" || true
   set +e
-  ssh_px "python3 /tmp/e2e-reinstall-boot-dvd.py" 2>&1 | tee -a "${LOG}"
+  ssh_px "E2E_SHOT_DIR='${REMOTE_SHOT_DIR}' python3 /tmp/e2e-reinstall-boot-dvd.py" 2>&1 | tee -a "${LOG}"
   local boot_ec=${PIPESTATUS[0]}
   set -e
   [[ "${boot_ec}" -eq 0 ]] || return "${boot_ec}"
@@ -151,7 +166,7 @@ done
 
 phase "calamares"
 set +e
-ssh_px "python3 /tmp/e2e-calamares-full.py" 2>&1 | tee -a "${LOG}"
+ssh_px "E2E_PROFILE='${E2E_PROFILE}' E2E_SHOT_DIR='${REMOTE_SHOT_DIR}' python3 /tmp/e2e-calamares-full.py" 2>&1 | tee -a "${LOG}"
 cal_ec=${PIPESTATUS[0]}
 set -e
 if [[ "${cal_ec}" -ne 0 ]]; then
@@ -185,11 +200,15 @@ right "post-install reboot kicked (ISO left attached)"
 phase "postinstall-watch"
 set +e
 # Run watch with timeout ~45 min
-ssh_px "timeout 2700 python3 /tmp/e2e-postinstall-luks-watch.py" 2>&1 | tee -a "${LOG}"
+ssh_px "E2E_PROFILE='${E2E_PROFILE}' E2E_SHOT_DIR='${REMOTE_SHOT_DIR}' timeout 2700 python3 /tmp/e2e-postinstall-luks-watch.py" 2>&1 | tee -a "${LOG}"
 post_ec=${PIPESTATUS[0]}
 set -e
 if grep -q 'READY_FOR_USER' "${LOG}"; then
-  right "GDM login reached (three-reboot path)"
+  if [[ "${E2E_PROFILE}" == "headless" ]]; then
+    right "headless console ready (three-reboot path)"
+  else
+    right "GDM login reached (three-reboot path)"
+  fi
 elif [[ "${post_ec}" -eq 0 ]]; then
   right "postinstall watch exited 0"
 else
@@ -214,7 +233,7 @@ if [[ -n "${GUEST_MAC}" ]]; then
 fi
 VERIFY_OUT="${OUT_DIR}/e2e-verify-${STAMP}.txt"
 set +e
-E2E_GUEST_HOST="${GUEST_HOST}" bash "${ROOT}/scripts/e2e-verify-guest.sh" "${VERIFY_OUT}" 2>&1 | tee -a "${LOG}" "${REPORT}"
+E2E_GUEST_HOST="${GUEST_HOST}" E2E_EXPECTED_PROFILE="${E2E_PROFILE}" bash "${ROOT}/scripts/e2e-verify-guest.sh" "${VERIFY_OUT}" 2>&1 | tee -a "${LOG}" "${REPORT}"
 ver_ec=${PIPESTATUS[0]}
 set -e
 cat "${VERIFY_OUT}" >>"${REPORT}" || true

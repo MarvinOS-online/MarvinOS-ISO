@@ -100,8 +100,9 @@ Item {
             Layout.alignment: Qt.AlignHCenter
             padding: 12
 
+            // Frame children live under contentItem — use parent.width, not availableWidth.
             Label {
-                width: parent.availableWidth
+                width: parent.width
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
                 font.pointSize: 10
@@ -118,11 +119,11 @@ Item {
             padding: 12
 
             Label {
-                width: parent.availableWidth
+                width: parent.width
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
                 font.pointSize: 10
-                text: qsTr("Disk encryption is enabled. Enter your disk encryption passphrase at each boot — including during initial setup (may reboot more than once). Keep that passphrase until you reach the login screen.")
+                text: qsTr("Disk encryption is enabled. Enter your disk encryption passphrase at each boot —\nincluding during initial setup (may reboot more than once). Keep that passphrase until you reach the login screen.")
             }
         }
 
