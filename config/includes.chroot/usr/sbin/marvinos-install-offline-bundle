@@ -348,10 +348,17 @@ do
 done
 
 # Ollama binary also at well-known path if present
-if [[ -x "${BUNDLE}/ollama/bin/ollama" ]]; then
+if [[ -f "${BUNDLE}/ollama/ollama-linux-amd64.tar.zst" \
+   || -f "${BUNDLE}/ollama/ollama-linux-amd64.tgz" \
+   || -f "${BUNDLE}/ollama/ollama-linux-amd64.tar.gz" ]]; then
   COMPONENTS+=("ollama-bin")
-elif [[ -f "${BUNDLE}/ollama/ollama" || -f "${BUNDLE}/ollama/ollama-linux-amd64.tgz" ]]; then
+elif [[ -x "${BUNDLE}/ollama/bin/ollama" && -e "${BUNDLE}/ollama/lib/ollama/llama-server" ]]; then
   COMPONENTS+=("ollama-bin")
+elif [[ -x "${BUNDLE}/ollama/bin/ollama" || -f "${BUNDLE}/ollama/ollama" ]]; then
+  # Bare binary is incomplete for Ollama ≥0.40 — still mark so logs show plant,
+  # but AIFS install-systemd will refuse / repair until lib or archive is present.
+  COMPONENTS+=("ollama-bin-incomplete")
+  log "WARNING: ollama plant has binary but no lib/ollama/llama-server (or archive)"
 fi
 [[ -d "${BUNDLE}/ollama/models" ]] && COMPONENTS+=("ollama-models")
 [[ -x "${BUNDLE}/qdrant/qdrant" || -f "${BUNDLE}/qdrant/qdrant-x86_64-unknown-linux-musl.tar.gz" ]] && COMPONENTS+=("qdrant")

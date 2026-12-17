@@ -5,7 +5,7 @@ set -euo pipefail
 
 HOST="${E2E_GUEST_HOST:-10.9.0.153}"
 USER="${E2E_GUEST_USER:-marvin}"
-PASS="${E2E_GUEST_PASS:-Abc12345}"
+PASS="${E2E_GUEST_PASS:-M4rvinOS9Test42}"
 REPORT="${1:-/tmp/e2e-guest-verify.txt}"
 
 : >"${REPORT}"
@@ -65,6 +65,50 @@ echo "GDM_ENABLED=$(systemctl is-enabled gdm3 2>/dev/null || systemctl is-enable
 echo "DEFAULT_TARGET=$(systemctl get-default 2>/dev/null)"
 echo "GNOME_SHELL_PKG=$(dpkg-query -W -f='${Status}' gnome-shell 2>/dev/null | awk '{print $3}')"
 echo "GNOME_ACCESSORIES=$(dpkg-query -W -f='${Package} ' gnome-characters gnome-clocks gnome-calendar 2>/dev/null | tr -d '\n')"
+echo "FIRMWARE_NONFREE=$(dpkg-query -W -f='${Status}' firmware-linux-nonfree 2>/dev/null | awk '{print $3}')"
+echo "FLATPAK_BIN=$(command -v flatpak >/dev/null && echo yes || echo no)"
+echo "FLATPAK_PLUGIN=$(dpkg-query -W -f='${Status}' gnome-software-plugin-flatpak 2>/dev/null | awk '{print $3}')"
+echo "FLATHUB_REMOTE=$(flatpak remotes --system 2>/dev/null | awk '$1==\"flathub\"{print \"yes\"; exit}')"
+echo "FLATHUB_REPOFILE=$([ -f /etc/flatpak/remotes.d/flathub.flatpakrepo ] && echo yes || echo no)"
+echo "SNAPD_BIN=$(command -v snap >/dev/null && echo yes || echo no)"
+echo "SNAP_PLUGIN=$(dpkg-query -W -f='${Status}' gnome-software-plugin-snap 2>/dev/null | awk '{print $3}')"
+echo "SNAPD_SOCKET=$(systemctl is-enabled snapd.socket 2>/dev/null || true)"
+echo "CHROMIUM_PKG=$(dpkg-query -W -f='${Status}' chromium 2>/dev/null | awk '{print $3}')"
+echo "CHROMIUM_POLICY=$([ -f /etc/chromium/policies/managed/marvinos.json ] && echo yes || echo no)"
+echo "CHROMIUM_HOME=$(grep -E 'homepage|HomepageLocation|debian\\.org' /etc/chromium/master_preferences /etc/chromium/policies/managed/marvinos.json 2>/dev/null | tr '\n' '|')"
+echo "DASHTODOCK_PKG=$(dpkg-query -W -f='${Status}' gnome-shell-extension-dashtodock 2>/dev/null | awk '{print $3}')"
+echo "DOCK_FAVORITES=$(grep -E 'favorite-apps' /etc/dconf/db/local.d/* 2>/dev/null | tr '\n' '|')"
+echo "ENABLED_EXTS=$(grep -E 'enabled-extensions' /etc/dconf/db/local.d/* 2>/dev/null | tr '\n' '|')"
+echo "BUTTON_LAYOUT=$(grep -E 'button-layout' /etc/dconf/db/local.d/* 2>/dev/null | tr '\n' '|')"
+echo "APP_FOLDERS=$(grep -E 'folder-children|folders/Accessories|folders/Utilities|folders/Settings' /etc/dconf/db/local.d/* 2>/dev/null | tr '\n' '|')"
+# apps= is typically 3 lines under the Settings folder header (name/translate/apps).
+echo "SETTINGS_APPS=$(awk '/folders\/Settings/{f=1} f&&/^apps=/{print; exit}' /etc/dconf/db/local.d/* 2>/dev/null | tr '\n' '|')"
+echo "FINISH_SETUP_DESKTOP=$([ -f /usr/share/applications/marvinos-finish-setup.desktop ] && echo yes || echo no)"
+echo "FINISH_SETUP_NODISPLAY=$(grep -E '^(NoDisplay|Hidden)=' /usr/share/applications/marvinos-finish-setup.desktop 2>/dev/null | tr '\n' '|')"
+echo "FINISH_SETUP_NAME=$(grep -E '^Name=' /usr/share/applications/marvinos-finish-setup.desktop 2>/dev/null | head -1)"
+echo "SETTINGS_HIDDEN=$(grep -E '^(NoDisplay|Hidden)=' /usr/share/applications/org.gnome.Settings.desktop 2>/dev/null | tr '\n' '|')"
+echo "TWEAKS_HIDDEN=$(grep -E '^(NoDisplay|Hidden)=' /usr/share/applications/org.gnome.tweaks.desktop 2>/dev/null | tr '\n' '|')"
+echo "PLYMOUTH_INSTALLER_WAIT=$(grep -F 'Please wait. The installer is loading.' /usr/share/plymouth/themes/ceratopsian/ceratopsian.script 2>/dev/null | head -1 | tr '\n' '|')"
+echo "PLYMOUTH_INSTALLED_MARK=$(grep -F 'MarvinOS installed-system splash' /usr/share/plymouth/themes/ceratopsian/ceratopsian.script 2>/dev/null | head -1 | tr '\n' '|')"
+echo "REBUILD_INITRD_OK=$(grep -E 'using plain update-initramfs|forced symlink: update-initramfs|update-initramfs exit=0' /var/log/marvinos/install-initramfs.log 2>/dev/null | tail -3 | tr '\n' '|')"
+# LUKS vs plain: active crypttab mapping = non-comment non-empty line.
+echo "CRYPTTAB_ACTIVE=$(grep -cE '^[^#[:space:]]' /etc/crypttab 2>/dev/null || echo 0)"
+echo "LUKS_HINT_SCRIPT=$([ -f /etc/initramfs-tools/scripts/local-top/aaa-marvinos-luks-hint ] && echo yes || echo no)"
+echo "LUKS_HINT_USES_MAPPING=$(grep -cF 'crypttab_has_mapping' /etc/initramfs-tools/scripts/local-top/aaa-marvinos-luks-hint 2>/dev/null || echo 0)"
+# Initrd cryptroot/crypttab active lines (empty scaffolding is OK; mappings must match host).
+_INITRD_CT_ACTIVE=0
+_INITRD_IMG="$(ls -1 /boot/initrd.img-* 2>/dev/null | head -1 || true)"
+if [ -n "${_INITRD_IMG}" ] && command -v unmkinitramfs >/dev/null 2>&1; then
+  _idt="$(mktemp -d)"
+  if unmkinitramfs "${_INITRD_IMG}" "${_idt}" >/dev/null 2>&1; then
+    _ict="$(find "${_idt}" -path '*/cryptroot/crypttab' 2>/dev/null | head -1)"
+    if [ -n "${_ict}" ] && [ -f "${_ict}" ]; then
+      _INITRD_CT_ACTIVE="$(grep -cE '^[^#[:space:]]' "${_ict}" 2>/dev/null || echo 0)"
+    fi
+  fi
+  rm -rf "${_idt}"
+fi
+echo "INITRD_CRYPTTAB_ACTIVE=${_INITRD_CT_ACTIVE}"
 echo "AIFS_LIST=$([ -f /etc/apt/sources.list.d/marvinos-aifs.list ] && echo yes || echo no)"
 echo "AIFS_LIST_DISABLED=$([ -f /etc/apt/sources.list.d/marvinos-aifs.list.disabled ] && echo yes || echo no)"
 echo "AIFS_KEY=$([ -f /usr/share/keyrings/marvinos-aifs.gpg ] && echo yes || echo no)"
@@ -81,6 +125,7 @@ echo "FAILED_UNITS=$(systemctl --failed --no-legend 'marvinos*' 'ollama*' 2>/dev
 echo "HEALTH=$(curl -sS --max-time 5 --unix-socket /run/marvinos/file-api.sock http://localhost/health 2>/dev/null | tr '\n' ' ')"
 echo "OLLAMA_TAGS=$(curl -sS --max-time 5 http://127.0.0.1:11434/api/tags 2>/dev/null | tr '\n' ' ' | head -c 800)"
 echo "OLLAMA_LIST=$(ollama list 2>/dev/null | awk 'NR>1{print $1}' | paste -sd, -)"
+echo "OLLAMA_LLAMA_SERVER=$([ -x /usr/local/lib/ollama/llama-server ] && echo yes || echo no)"
 echo "MODELS_OWNER=$(stat -c '%U:%G:%a' /var/lib/marvinos/ollama/models 2>/dev/null)"
 echo "BLOBS_OWNER=$(stat -c '%U:%G:%a' /var/lib/marvinos/ollama/models/blobs 2>/dev/null)"
 echo "MODEL_BYTES=$(du -sb /var/lib/marvinos/ollama/models 2>/dev/null | awk '{print $1}')"
@@ -143,6 +188,14 @@ rm -f "${REMOTE_SCRIPT}"
 note "=== guest probe ${HOST} ==="
 note "${OUT}"
 
+# Empty OUT = SSH/sudo failed. Do NOT cascade 20+ false FAILs (looks like
+# missing marvinos-desktop / Debian branding when the guest is fine).
+if ! echo "${OUT}" | grep -q '^HOSTNAME='; then
+  bad "SSH probe returned no HOSTNAME= (ssh/sudo failed to ${USER}@${HOST}) — refusing to assert guest state"
+  note "SUMMARY pass=${pass} fail=${fail} warn=${warn}"
+  exit 3
+fi
+
 # A
 echo "${OUT}" | grep -q 'SETUP_COMPLETED=yes' && ok "A setup-completed present" || bad "A setup-completed missing"
 echo "${OUT}" | grep -q 'NEEDS_SETUP=yes' && bad "A needs-setup still present" || ok "A needs-setup absent"
@@ -192,11 +245,96 @@ else
   if echo "${SSH_EN}" | grep -qE 'enabled|static'; then
     echo "${F2B_EN}" | grep -qE 'enabled|static' && ok "B desktop fail2ban enabled with ssh" || bad "B fail2ban missing while ssh enabled"
   fi
-  if echo ",${EXTRAS}," | grep -q ',gnome-accessories,'; then
-    echo "${ACCESSORIES}" | grep -q 'gnome-characters' && ok "B gnome-accessories packages present" || bad "B gnome-accessories selected but pkgs missing"
+  # Full Graphical Desktop always includes GNOME Accessories (no Extras checkbox).
+  echo "${ACCESSORIES}" | grep -q 'gnome-characters' && ok "B gnome-accessories always-on for desktop" || bad "B gnome-accessories missing on desktop"
+  # Always-on desktop software stacks + dock
+  echo "${OUT}" | grep -q 'FIRMWARE_NONFREE=installed' && ok "B non-free firmware installed (always-on)" || bad "B firmware-linux-nonfree missing"
+  echo "${OUT}" | grep -q 'FLATPAK_BIN=yes' && ok "B flatpak present" || bad "B flatpak missing"
+  echo "${OUT}" | grep -q 'FLATPAK_PLUGIN=installed' && ok "B gnome-software-plugin-flatpak installed" || bad "B flatpak software plugin missing"
+  if echo "${OUT}" | grep -qE 'FLATHUB_REMOTE=yes|FLATHUB_REPOFILE=yes'; then
+    ok "B Flathub remote or repo file present"
   else
-    echo "${ACCESSORIES}" | grep -q 'gnome-characters' && wrn "B gnome-accessories pkgs present without Extras id" || ok "B gnome-accessories absent (default)"
+    bad "B Flathub remote/repo missing"
   fi
+  echo "${OUT}" | grep -q 'SNAPD_BIN=yes' && ok "B snapd present" || bad "B snapd missing"
+  echo "${OUT}" | grep -q 'SNAP_PLUGIN=installed' && ok "B gnome-software-plugin-snap installed" || bad "B snap software plugin missing"
+  echo "${OUT}" | grep -qE 'SNAPD_SOCKET=enabled|SNAPD_SOCKET=static' && ok "B snapd.socket enabled" || wrn "B snapd.socket not enabled"
+  echo "${OUT}" | grep -q 'CHROMIUM_PKG=installed' && ok "B chromium installed" || bad "B chromium missing"
+  echo "${OUT}" | grep -q 'CHROMIUM_POLICY=yes' && ok "B chromium managed policy present" || bad "B chromium marvinos.json policy missing"
+  CHROME_HOME="$(echo "${OUT}" | sed -n 's/^CHROMIUM_HOME=//p' | tail -1)"
+  echo "${CHROME_HOME}" | grep -qi 'debian\.org' \
+    && bad "B chromium still references debian.org (${CHROME_HOME:0:120})" \
+    || ok "B chromium has no debian.org homepage/bookmarks refs"
+  echo "${OUT}" | grep -q 'DASHTODOCK_PKG=installed' && ok "B dash-to-dock package installed" || bad "B gnome-shell-extension-dashtodock missing"
+  DOCK="$(echo "${OUT}" | sed -n 's/^DOCK_FAVORITES=//p' | tail -1)"
+  echo "${DOCK}" | grep -qi 'chromium' && ok "B dock pins Chromium" || bad "B dock missing Chromium (${DOCK:0:120})"
+  echo "${DOCK}" | grep -qi 'Nautilus' && ok "B dock pins Files/Nautilus" || bad "B dock missing Nautilus (${DOCK:0:120})"
+  echo "${DOCK}" | grep -qi 'com.marvinos.Files' && ok "B dock pins MarvinOS Files" || bad "B dock missing MarvinOS Files (${DOCK:0:160})"
+  echo "${DOCK}" | grep -qi 'com.marvinos.Chat' && ok "B dock pins MarvinOS Chat" || bad "B dock missing MarvinOS Chat (${DOCK:0:160})"
+  # Order: Nautilus then MarvinOS Files then Chat
+  echo "${DOCK}" | grep -qE "Nautilus\.desktop', 'com\.marvinos\.Files\.desktop', 'com\.marvinos\.Chat\.desktop" \
+    && ok "B dock order Files → MarvinOS Files → Chat" \
+    || bad "B dock order wrong (${DOCK:0:200})"
+  echo "${DOCK}" | grep -qiE 'DiskUtility|calamares|finish-setup|Finish' \
+    && bad "B dock still pins Disks/Setup/Installer" \
+    || ok "B dock has no Disks/Setup/Installer"
+  EXTS="$(echo "${OUT}" | sed -n 's/^ENABLED_EXTS=//p' | tail -1)"
+  echo "${EXTS}" | grep -q 'dash-to-dock@micxgx.gmail.com' && ok "B dash-to-dock enabled in dconf" || bad "B dash-to-dock not in enabled-extensions"
+  BL="$(echo "${OUT}" | sed -n 's/^BUTTON_LAYOUT=//p' | tail -1)"
+  echo "${BL}" | grep -q 'minimize,maximize,close' && ok "B titlebar min/max/close on right" || bad "B button-layout unexpected (${BL:0:120})"
+  FOLDERS="$(echo "${OUT}" | sed -n 's/^APP_FOLDERS=//p' | tail -1)"
+  echo "${FOLDERS}" | grep -q 'Accessories' && ok "B Accessories app folder configured" || bad "B Accessories folder missing"
+  echo "${FOLDERS}" | grep -q 'Utilities' && ok "B Utilities app folder configured" || bad "B Utilities folder missing"
+  echo "${FOLDERS}" | grep -q 'Settings' && ok "B Settings app folder configured" || bad "B Settings folder missing"
+  echo "${FOLDERS}" | grep -q "folder-children=\['Accessories', 'Utilities', 'Settings'\]" \
+    && ok "B app folder-children order Accessories+Utilities+Settings" \
+    || ok "B app folders present (order check soft)"
+  SETTINGS_APPS="$(echo "${OUT}" | sed -n 's/^SETTINGS_APPS=//p' | tail -1)"
+  echo "${SETTINGS_APPS}" | grep -q 'marvinos-finish-setup.desktop' \
+    && ok "B MarvinOS Setup listed in Settings app folder" \
+    || bad "B MarvinOS Setup missing from Settings apps= (${SETTINGS_APPS:0:160})"
+  echo "${OUT}" | grep -q 'FINISH_SETUP_DESKTOP=yes' && ok "B marvinos-finish-setup.desktop present" || bad "B finish-setup desktop missing"
+  FS_ND="$(echo "${OUT}" | sed -n 's/^FINISH_SETUP_NODISPLAY=//p' | tail -1)"
+  [[ -z "${FS_ND}" ]] && ok "B MarvinOS Setup visible (no NoDisplay/Hidden)" || bad "B MarvinOS Setup still hidden: ${FS_ND}"
+  SH="$(echo "${OUT}" | sed -n 's/^SETTINGS_HIDDEN=//p' | tail -1)"
+  TH="$(echo "${OUT}" | sed -n 's/^TWEAKS_HIDDEN=//p' | tail -1)"
+  [[ -z "${SH}" ]] && ok "B Settings visible (no NoDisplay/Hidden)" || bad "B Settings still marked hidden: ${SH}"
+  [[ -z "${TH}" ]] && ok "B Tweaks visible (no NoDisplay/Hidden)" || bad "B Tweaks still marked hidden: ${TH}"
+  PW_WAIT="$(echo "${OUT}" | sed -n 's/^PLYMOUTH_INSTALLER_WAIT=//p' | tail -1)"
+  [[ -z "${PW_WAIT}" ]] \
+    && ok "B Plymouth theme has no installer-loading wait text" \
+    || bad "B Plymouth still says installer is loading"
+  echo "${OUT}" | grep -q 'PLYMOUTH_INSTALLED_MARK=.*installed-system' \
+    && ok "B Plymouth marked as installed-system splash" \
+    || wrn "B Plymouth installed-system marker missing (strip may still be OK)"
+  echo "${OUT}" | grep -qE 'REBUILD_INITRD_OK=.*(update-initramfs exit=0|using plain update-initramfs|forced symlink)' \
+    && ok "B rebuild-initramfs actually ran update-initramfs" \
+    || bad "B rebuild-initramfs did not complete update-initramfs"
+  echo "${OUT}" | grep -q 'LUKS_HINT_SCRIPT=yes' \
+    && ok "B aaa-marvinos-luks-hint present in initramfs-tools" \
+    || bad "B aaa-marvinos-luks-hint missing"
+  HINT_MAP="$(echo "${OUT}" | sed -n 's/^LUKS_HINT_USES_MAPPING=//p' | tail -1 | tr -d '[:space:]')"
+  [[ "${HINT_MAP}" =~ ^[1-9] ]] \
+    && ok "B LUKS hint requires active crypttab mapping (not mere file existence)" \
+    || bad "B LUKS hint still uses file-existence false positive"
+  CT_ACTIVE="$(echo "${OUT}" | sed -n 's/^CRYPTTAB_ACTIVE=//p' | tail -1 | tr -d '[:space:]')"
+  IR_ACTIVE="$(echo "${OUT}" | sed -n 's/^INITRD_CRYPTTAB_ACTIVE=//p' | tail -1 | tr -d '[:space:]')"
+  CT_ACTIVE="${CT_ACTIVE:-0}"
+  IR_ACTIVE="${IR_ACTIVE:-0}"
+  if [[ "${CT_ACTIVE}" == "0" ]]; then
+    [[ "${IR_ACTIVE}" == "0" ]] \
+      && ok "B non-LUKS: initrd cryptroot/crypttab has no active mappings" \
+      || bad "B non-LUKS host but initrd crypttab has ${IR_ACTIVE} active line(s)"
+  else
+    [[ "${IR_ACTIVE}" != "0" ]] \
+      && ok "B LUKS: initrd cryptroot/crypttab has active mapping(s)" \
+      || bad "B LUKS host but initrd crypttab has no active mappings"
+  fi
+fi
+
+# Headless / all profiles: firmware still always-on
+if [[ "${PROFILE}" == "headless" ]]; then
+  echo "${OUT}" | grep -q 'FIRMWARE_NONFREE=installed' && ok "B headless non-free firmware installed" || bad "B headless firmware-linux-nonfree missing"
 fi
 
 # C
@@ -219,6 +357,7 @@ echo "${OUT}" | grep -q 'qwen2.5:1.5b' && ok "D qwen2.5:1.5b listed" || bad "D q
 echo "${OUT}" | grep -q 'qwen2.5:7b' && ok "D qwen2.5:7b listed" || bad "D qwen2.5:7b missing"
 echo "${OUT}" | grep -q 'qwen3-vl:4b' && ok "D qwen3-vl:4b listed" || bad "D qwen3-vl:4b missing"
 echo "${OUT}" | grep -q 'qwen3-embedding:0.6b' && ok "D embedding model listed" || bad "D embedding model missing"
+echo "${OUT}" | grep -q 'OLLAMA_LLAMA_SERVER=yes' && ok "D llama-server present" || bad "D llama-server missing (bare ollama bin — embeddings will 500)"
 echo "${OUT}" | grep -q 'MODELS_OWNER=ollama:ollama:755' && ok "D models dir ollama:ollama 755" || wrn "D models ownership unexpected"
 PULL="$(echo "${OUT}" | sed -n 's/^PULL_LINES=//p' | tr -d '[:space:]' | tail -1)"
 SKIP="$(echo "${OUT}" | sed -n 's/^SKIP_LINES=//p' | tr -d '[:space:]' | tail -1)"

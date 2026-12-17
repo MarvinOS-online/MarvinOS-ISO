@@ -29,6 +29,7 @@ BINARY_OUT="${ROOT}/config/includes.binary/marvinos-offline"
 : "${MARVINOS_AIFS_ROOT:=${ROOT}/../fitlab-core-main}"
 : "${MARVINOS_QDRANT_VER:=v1.13.4}"
 : "${MARVINOS_OLLAMA_BIN:=/usr/local/bin/ollama}"
+: "${MARVINOS_OLLAMA_LIB:=/usr/local/lib/ollama}"
 
 MODELS=(
   "qwen2.5:1.5b"
@@ -51,7 +52,16 @@ bundle_complete() {
   [[ "$(find "${root}/pip-wheels" -maxdepth 1 -name '*.whl' 2>/dev/null | wc -l)" -ge 10 ]] || return 1
   # odfpy ships as sdist — offline installs need setuptools in the wheelhouse
   [[ -n "$(find "${root}/pip-wheels" -maxdepth 1 -name 'setuptools-*.whl' 2>/dev/null | head -n1)" ]] || return 1
-  [[ -x "${root}/ollama/bin/ollama" || -f "${root}/ollama/ollama-linux-amd64.tgz" ]] || return 1
+  # Full Ollama runtime required (bin alone → embeddings/generate 500).
+  if [[ -f "${root}/ollama/ollama-linux-amd64.tar.zst" \
+     || -f "${root}/ollama/ollama-linux-amd64.tgz" \
+     || -f "${root}/ollama/ollama-linux-amd64.tar.gz" ]]; then
+    :
+  elif [[ -x "${root}/ollama/bin/ollama" && -x "${root}/ollama/lib/ollama/llama-server" ]]; then
+    :
+  else
+    return 1
+  fi
   [[ -d "${root}/ollama/models/blobs" ]] || return 1
   [[ -x "${root}/qdrant/qdrant" || -f "${root}/qdrant/qdrant-x86_64-unknown-linux-musl.tar.gz" ]] || return 1
   [[ "$(find "${root}/vision" -maxdepth 1 -name '*.onnx' 2>/dev/null | wc -l)" -ge 1 ]] || return 1
@@ -88,6 +98,7 @@ rm -rf "${OUT}"
 mkdir -p \
   "${OUT}/nvidia/debs" \
   "${OUT}/ollama/bin" \
+  "${OUT}/ollama/lib/ollama" \
   "${OUT}/ollama/models" \
   "${OUT}/qdrant" \
   "${OUT}/pip-wheels" \
@@ -228,18 +239,48 @@ if [[ "${MARVINOS_OFFLINE_SKIP_NVIDIA_OPEN:-0}" != "1" ]]; then
   echo "    nvidia/debs: $(ls "${OUT}/nvidia/debs" 2>/dev/null | wc -l) files ($(du -sh "${OUT}/nvidia/debs" 2>/dev/null | cut -f1))"
 fi
 
-# --- Ollama binary ---
-if [[ -x "${MARVINOS_OLLAMA_BIN}" ]]; then
+# --- Ollama full runtime (bin + lib/ollama/llama-server) ---
+# Prefer host install (matches staged models version); always also keep an
+# upstream archive when downloadable so AIFS can repair bare-bin plants.
+ollama_staged=0
+if [[ -x "${MARVINOS_OLLAMA_BIN}" && -x "${MARVINOS_OLLAMA_LIB}/llama-server" ]]; then
   cp -a "${MARVINOS_OLLAMA_BIN}" "${OUT}/ollama/bin/ollama"
   chmod 755 "${OUT}/ollama/bin/ollama"
+  rsync -a --delete "${MARVINOS_OLLAMA_LIB}/" "${OUT}/ollama/lib/ollama/"
+  chmod 755 "${OUT}/ollama/lib/ollama/llama-server" 2>/dev/null || true
   echo "    ollama binary $(du -h "${OUT}/ollama/bin/ollama" | cut -f1)"
-else
-  echo "    WARN: ${MARVINOS_OLLAMA_BIN} missing — downloading linux amd64 archive" >&2
-  curl -fSL --retry 3 -o "${OUT}/ollama/ollama-linux-amd64.tgz" \
-    "https://ollama.com/download/ollama-linux-amd64.tgz" \
-    || curl -fSL --retry 3 -o "${OUT}/ollama/ollama-linux-amd64.tgz" \
-    "https://github.com/ollama/ollama/releases/latest/download/ollama-linux-amd64.tgz" \
+  echo "    ollama lib    $(du -sh "${OUT}/ollama/lib/ollama" | cut -f1)"
+  ollama_staged=1
+elif [[ -x "${MARVINOS_OLLAMA_BIN}" ]]; then
+  echo "    WARN: ${MARVINOS_OLLAMA_BIN} present but ${MARVINOS_OLLAMA_LIB}/llama-server missing" >&2
+  echo "    (bare binary is not enough for Ollama ≥0.40 — fetching archive)" >&2
+fi
+# Upstream asset is now .tar.zst (CUDA amd64). Keep .tgz name as legacy fallback.
+if [[ ! -f "${OUT}/ollama/ollama-linux-amd64.tar.zst" && ! -f "${OUT}/ollama/ollama-linux-amd64.tgz" ]]; then
+  echo "    fetching ollama-linux-amd64.tar.zst (full runtime archive)"
+  curl -fSL --retry 3 -o "${OUT}/ollama/ollama-linux-amd64.tar.zst" \
+    "https://github.com/ollama/ollama/releases/latest/download/ollama-linux-amd64.tar.zst" \
+    || curl -fSL --retry 3 -o "${OUT}/ollama/ollama-linux-amd64.tar.zst" \
+      "https://ollama.com/download/ollama-linux-amd64.tar.zst" \
     || echo "    WARN: could not fetch ollama archive" >&2
+fi
+if [[ "${ollama_staged}" -eq 0 ]]; then
+  if [[ -f "${OUT}/ollama/ollama-linux-amd64.tar.zst" ]] && command -v zstd >/dev/null 2>&1; then
+    echo "    unpacking archive into ollama/bin + ollama/lib for prefer-local"
+    tmp="$(mktemp -d /tmp/marvinos-ollama-stage.XXXXXX)"
+    zstd -d -c "${OUT}/ollama/ollama-linux-amd64.tar.zst" | tar -x -C "${tmp}"
+    if [[ -f "${tmp}/bin/ollama" && -x "${tmp}/lib/ollama/llama-server" ]]; then
+      install -m 0755 "${tmp}/bin/ollama" "${OUT}/ollama/bin/ollama"
+      rsync -a --delete "${tmp}/lib/ollama/" "${OUT}/ollama/lib/ollama/"
+      ollama_staged=1
+      echo "    ollama from archive: bin=$(du -h "${OUT}/ollama/bin/ollama" | cut -f1) lib=$(du -sh "${OUT}/ollama/lib/ollama" | cut -f1)"
+    fi
+    rm -rf "${tmp}"
+  fi
+fi
+if [[ "${ollama_staged}" -eq 0 && ! -f "${OUT}/ollama/ollama-linux-amd64.tar.zst" && ! -f "${OUT}/ollama/ollama-linux-amd64.tgz" ]]; then
+  echo "error: no complete Ollama runtime staged (need lib/ollama/llama-server or archive)" >&2
+  exit 1
 fi
 if [[ -f "${MARVINOS_AIFS_ROOT}/LICENSE" ]]; then
   : # MIT for ollama fetched separately if needed
@@ -406,7 +447,8 @@ setup does not re-download drivers, models, binaries, or pip wheels.
 
 Layout (AIFS offline-bundle-paths.sh):
   nvidia/          .run + debs/
-  ollama/          bin/ollama + models/
+  ollama/          bin/ollama + lib/ollama/ (llama-server required) and/or
+                   ollama-linux-amd64.tar.zst + models/
   qdrant/          binary + archive
   pip-wheels/      Python wheels (incl. CUDA 12 Whisper runtimes)
   vision/          ONNX models
