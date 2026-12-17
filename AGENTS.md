@@ -1,5 +1,24 @@
 # Notes for coding agents (MarvinOS live ISO installer)
 
+## Product organization (two repos + umbrella)
+
+This tree is the **ISO installer** only (GitHub: [MarvinOS-online/MarvinOS-ISO](https://github.com/MarvinOS-online/MarvinOS-ISO)). MarvinOS is **not** a monorepo.
+
+| Layer | Repo | Local path |
+|---|---|---|
+| Umbrella (map + pin matrix) | [MarvinOS-online/MarvinOS](https://github.com/MarvinOS-online/MarvinOS) | `../MarvinOS-umbrella` |
+| AIFS (app + `.deb` + apt) | [MarvinOS-online/MarvinOS-AIFS](https://github.com/MarvinOS-online/MarvinOS-AIFS) | `../fitlab-core-main` |
+| **This repo (ISO)** | [MarvinOS-online/MarvinOS-ISO](https://github.com/MarvinOS-online/MarvinOS-ISO) | `.` / `MarvinOS` |
+
+**Ownership**
+
+1. **AIFS ships** the `.deb` (Release + Pages apt). ISO agents must **not** edit AIFS sources or rebuild/replace the `.deb` unless the user asks.
+2. **ISO pins and stages** — set `MARVINOS_AIFS_RELEASE_TAG` in `config.env` to a known-good tag; restage offline plant when the consume contract changes.
+3. After any AIFS contract change you depend on, bump the pin **and** update umbrella [RELEASES.md](https://github.com/MarvinOS-online/MarvinOS/blob/main/RELEASES.md).
+4. **Apt upgrades stay on AIFS Pages** (`https://marvinos-online.github.io/MarvinOS-AIFS/`). This ISO repo does not host the updater. First-install uses the pinned `.deb` in the squashfs.
+
+Offline plant (`vendor/offline/`, `config/includes.binary/marvinos-offline/`) is **gitignored** (~17 GB). Never commit it. Stage with `MARVINOS_OFFLINE_FORCE=1` when schema bumps (see umbrella `ollama-full-runtime-1`).
+
 ## Offline docs — read before changing installer guts
 
 Vendor docs live under [`docs/`](docs/README.md) (Calamares deploy/LUKS/initramfs
@@ -11,13 +30,7 @@ Especially: `docs/calamares/modules/initramfs.conf` and
 (`live-*` diverting `update-initramfs`) that caused empty cryptroot / BusyBox.
 
 This tree builds a **Debian Trixie live ISO** (GNOME + Calamares) that preinstalls
-the **MarvinOS AIFS** desktop/stack package (`marvinos-desktop`). It is a
-sibling of the application repo:
-
-| Path | Role |
-|---|---|
-| `../fitlab-core-main` (local) / [MarvinOS-online/MarvinOS-AIFS](https://github.com/MarvinOS-online/MarvinOS-AIFS) | Application + `.deb` source |
-| **this repo** (`MarvinOS/`) | Live-build / Calamares distro ISO |
+the **MarvinOS AIFS** desktop/stack package (`marvinos-desktop`).
 
 ## Where to get the Debian package
 
@@ -84,10 +97,12 @@ system profile is chosen on Extras:
 
 | Extras id | Default | Effect |
 |---|---|---|
-| `headless` | off | Purge GNOME/GDM on target; `multi-user.target`; force OpenSSH + fail2ban; ignore Flathub/Snap/`gnome-accessories` |
+| `full-desktop` | on (UI only) | Default graphical profile; not planted as an id — absence of `headless` means desktop |
+| `headless` | off | Purge GNOME/GDM on target; `multi-user.target`; force OpenSSH + fail2ban; skip Flatpak/Snap / Accessories |
 | `ssh` | off | Desktop: install/enable OpenSSH **and** fail2ban when checked; disable/purge both when unchecked. Headless always forces SSH + fail2ban |
-| `gnome-accessories` | off | Optional GNOME apps (Characters/Clocks/Calendar/…); desktop only |
-| `luks-wipe` / `nonfree-firmware` / `flathub` / `snap` / `passwordless-sudo` | as today | Unchanged (Flathub/Snap ignored when headless) |
+| `luks-wipe` | **follows Encrypt** | Random wipe before LUKS (slow). Default **on** when Partitions Encrypt is selected, **off** when not; user can still toggle. Long security warning when on |
+| `passwordless-sudo` | off | NOPASSWD sudoers (security warning in UI) |
+| *(always-on desktop)* | — | Non-free firmware; Flatpak+Flathub; Snap; GNOME Accessories; Chromium (no Debian homepage/bookmarks) |
 
 Implementation:
 
@@ -99,9 +114,10 @@ Implementation:
 - Marker: `install-profile=desktop|headless`; headless also touches `headless`
 - **Shellprocess footguns:**
   1. **Calamares 3.3 `instances:` requirement:** every `shellprocess@<id>` in `settings.conf` `sequence:` MUST have a matching entry in `instances:` (`id`, `module: shellprocess`, `config: shellprocess_<id>.conf`) — without it, Calamares silently skips ALL `shellprocess@*` jobs!
-  2. Never put `${gs[…]}` / `${ROOT}` on a job that must run — undefined → Calamares silently skips the command. Keep GS expansion isolated in `shellprocess@marvinos-plant-extras-ids-from-gs`, with always-run `marvinos-plant-extras-ids` / `marvinos-apply-install-profile` / `marvinos-displaymanager` / `marvinos-apply-extras` behind it.
+  2. **${gs[…]} undefined → install error, not skip:** shellprocess aborts the whole job with “variables that are not defined”. Booleans in GS are **not** expanded (only strings/ints). Never `${gs[reuseRootPassword]}`. For Extras, **empty** `packageChoice` **removes** `packagechooser_packagechooserq` from GS — `packagechooserq.qml` must always pass a non-empty string (e.g. `full-desktop` when no optional ids). Keep GS expansion in `shellprocess@marvinos-plant-extras-ids-from-gs`, with always-run `marvinos-plant-extras-ids` / `marvinos-apply-install-profile` / `marvinos-displaymanager` / `marvinos-apply-extras` behind it. Never `${ROOT}` on a must-run line (same failure mode).
   3. **Headless purge safety:** `marvinos-desktop` depends on `wireplumber` + `gir1.2-gtk-4.0`/`adw-1` (`adwaita-icon-theme`, `at-spi2-core`), so `HEADLESS_PURGE_PKGS` must purge only display/session/shell/GUI-app packages (`gdm3`, `gnome-shell`, `gnome-session*`, `nautilus`, `xwayland`, etc.) and filter to installed packages only.
   4. **`LD_PRELOAD` show-password helper (`libmarvinos-showpw.so`):** `scripts/marvinos-showpw.cpp` MUST strip itself from `LD_PRELOAD` in its constructor so Calamares child processes (`chroot`, `dpkg`, `apt-get`, `shellprocess`) never inherit it; otherwise `remove-live` purging `calamares`/`libqt6widgets6` crashes every subsequent `chroot` command with exit 127 (`missing libQt6Widgets.so.6`).
+  5. **Installer leftovers on installed system:** `shellprocess@marvinos-purge-installer` must be **dontChroot:true** (host discovers `calamares-root-*`). With dontChroot:false, live `/proc/cmdline` still has `boot=live` and `marvinos-remove-live-installer` used to refuse `ROOT=/`, skipping the purge — **Install MarvinOS / calamares stayed on disk**. Finish-MarvinOS-Setup is intentional until setup-completed (then no-op); do not confuse it with Calamares.
 - **Package lists:** `scripts/configure-live-build.sh` **rewrites** `marvinos-base.list.chroot` and `marvinos-desktop.list.chroot` on every configure — edit that script (not only the list files) when adding base or desktop packages.
 
 **E2E desktop:** check Extras → **OpenSSH server (+ fail2ban)** so
@@ -482,13 +498,17 @@ Wire the same asserts into `scripts/e2e-verify-guest.sh` / `e2e-run-and-report.s
 
 ## Ownership
 
-- Application / `.deb`: `fitlab-core-main` / MarvinOS-AIFS — **source of truth only**.
+See **Product organization** at the top of this file and the umbrella
+[AGENTS.md](https://github.com/MarvinOS-online/MarvinOS/blob/main/AGENTS.md) /
+[RELEASES.md](https://github.com/MarvinOS-online/MarvinOS/blob/main/RELEASES.md).
+
+- Application / `.deb`: `fitlab-core-main` / [MarvinOS-AIFS](https://github.com/MarvinOS-online/MarvinOS-AIFS) — **source of truth only**.
   Agents in this repo must **never** edit that tree or rebuild/replace the
   `marvinos-desktop` `.deb`. If the package needs a change, ask the user.
-- Distro ISO / Calamares: agent working in **this** `MarvinOS/` tree (overlays,
+- Distro ISO / Calamares: **this** [MarvinOS-ISO](https://github.com/MarvinOS-online/MarvinOS-ISO) tree (overlays,
   hooks, offline ISO bundle, Calamares — not AIFS sources).
-
-Coordinate on release tags so the ISO always pins a known-good `marvinos-desktop_*.deb`.
+- Pin bumps: keep `config.env` `MARVINOS_AIFS_RELEASE_TAG` aligned with umbrella
+  RELEASES.md whenever a new known-good AIFS contract ships.
 
 ## Offline plant miss (2026-12-12) — Calamares silent skip of `${ROOT}`
 
@@ -610,4 +630,29 @@ With `set -euo pipefail` that aborted before TLS / `install-systemd complete`.
 
 ISO still owns planting `setuptools` / `piper-tts`. Pin **≥ 2026.12.12.2044**,
 clean-rebuild ISO, finish offline e2e.
+
+## Reply from AIFS agent (2026-12-17) — bare Ollama binary → file/RAG broken
+
+**Symptom (fresh guest 10.9.0.161):** `marvinos-setup` exit=0, File API `/health`
+ok, but search/RAG/chat fail. Failed queue: embeddings HTTP 500. Ollama log:
+`llama-server binary not found`. `/usr/local/bin/ollama` present; **no**
+`/usr/local/lib/ollama/`.
+
+**Cause:** Offline plant staged only `ollama/bin/ollama` (~44 MB). Ollama ≥0.40
+needs the full runtime (`lib/ollama/llama-server` + CUDA libs). AIFS
+`_install_ollama_from_offline` used to copy the bare binary and return success.
+
+**Fixed in AIFS + ISO staging:**
+
+- AIFS `install-systemd.sh`: install archive **or** bin+`lib/ollama`; refuse
+  bare-bin; repair incomplete installs on re-setup; require `llama-server`.
+- ISO `stage-offline-bundle.sh`: stage host `/usr/local/lib/ollama` and/or
+  `ollama-linux-amd64.tar.zst` (upstream asset is now `.tar.zst`, not `.tgz`).
+- `bundle_complete` requires archive **or** (`bin/ollama` + `lib/ollama/llama-server`).
+
+**ISO agent next:** `MARVINOS_OFFLINE_FORCE=1` restage offline bundle (lib or
+tar.zst), pin AIFS **`marvinos-desktop_2026.12.17.1528`** (or newer), re-run
+offline e2e. Health check: `test -x /usr/local/lib/ollama/llama-server` and a
+quick `curl …/api/embeddings` must succeed. `e2e-verify-guest.sh` asserts
+`OLLAMA_LLAMA_SERVER=yes`.
 

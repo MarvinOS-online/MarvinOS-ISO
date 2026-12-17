@@ -10,7 +10,9 @@ config/includes.chroot/usr/local/share/marvinos/packages/*.deb
 .*.marvinos.json
 *.marvinos.json
 
-# Offline ISO assets (staged locally; huge)
+# Offline ISO assets (staged locally; ~17GB — NEVER commit).
+# Contract: umbrella contracts/OFFLINE_LAYOUT.md + AIFS offline-bundle-paths.sh
+# Restage: MARVINOS_OFFLINE_FORCE=1 ./scripts/stage-offline-bundle.sh
 vendor/offline/
 config/includes.binary/marvinos-offline/
 

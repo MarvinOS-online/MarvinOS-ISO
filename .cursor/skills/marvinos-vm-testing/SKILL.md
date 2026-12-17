@@ -8,6 +8,10 @@ description: >-
 
 # MarvinOS VM testing
 
+Product layout (umbrella + AIFS + this ISO):  
+https://github.com/MarvinOS-online/MarvinOS — pin matrix in `RELEASES.md`.  
+Do not edit AIFS sources from ISO work; bump `MARVINOS_AIFS_RELEASE_TAG` + umbrella pins when contracts change.
+
 ## Timing budget (hard)
 
 **Full e2e (DVD boot → Calamares → three-reboot setup → login) should finish in
@@ -170,7 +174,23 @@ Do **not** mouse LUKS passphrase fields, encrypt checkboxes, or footer buttons �
 ### Users page validation gotchas
 
 - Next stays disabled until full name, login, hostname, and matching passwords are valid.
-- **Validate password quality** (when checked) can keep Next disabled for simple passwords even if both fields match — uncheck it (click or Space when focused) if needed. Tree config allows weak passwords (`allowWeakPasswords`), but the on-page checkbox still matters when checked.
+- **Validate password quality** starts **checked** (`allowWeakPasswordsDefault: false`). Next stays disabled until backend `userPasswordValidity` is Valid (libpwquality score ≥40, not just length ≥8). `Abc12345` fails the dictionary check — e2e uses `M4rvinOS9Test42`. Uncheck Validate only if you must keep a weak password.
+- **Optional root password** on Users: leave both blank to disable root (usersq plants `/tmp/marvinos-root-disable.flag`; always-run `marvinos-maybe-disable-root` locks root — never `${gs[reuseRootPassword]}`, booleans are not expanded). If set, same quality rules as the user password (plants keep flag).
+- **Autologin checkbox** (“Log in automatically…”): usersq sets GS + adds the user to group `autologin`. Stock Calamares `displaymanager` is replaced by `marvinos-displaymanager`, which must write GDM `AutomaticLogin*` from that group (or `/var/lib/marvinos/autologin-user`). Without that, the checkbox is a no-op. Note: `marvinos-wait-for-setup` still holds the greeter through first/second reboot — autologin applies when login is released (after `setup-completed`).
+
+### Installed desktop defaults (apply-install-profile)
+
+- Dock favorites: Chromium → Nautilus → `com.marvinos.Files` → `com.marvinos.Chat`
+- Dash to Dock package + `enabled-extensions` UUID `dash-to-dock@micxgx.gmail.com`
+- Titlebar: `appmenu:minimize,maximize,close` (min/max on the right)
+- App folders: Accessories + Utilities + Settings (system dconf; new users inherit). **MarvinOS Setup** (`marvinos-finish-setup.desktop`) lives in the **Settings** folder — not top-level Activities.
+- Plymouth: live ISO may show “Please wait. The installer is loading.”; **installed** theme/initrd must strip that (`install-wait-message.sh installed` from `marvinos-rebuild-initramfs`, which must still run `update-initramfs` after live purge removes `.orig`). Do **not** ship a `local-bottom` `plymouth hide-message` hook — it hung boot after LUKS unlock on QEMU (framebuffer stuck on “set up successfully”).
+- LUKS unlock splash (`aaa-marvinos-luks-hint`): require an **active** `/cryptroot/crypttab` mapping line — Debian always plants an empty crypttab file, so file-existence checks false-positive on non-LUKS boots. E2E: `E2E_NO_LUKS=1` unchecks Encrypt at checkbox ≈(205,595); postinstall watch exits **19** on any unlock splash (`FALSE_LUKS_SPLASH`).
+- Extras checkboxes (1280×800): OpenSSH ≈(230,242), Random-wipe ≈(230,295), Headless ≈(230,190). Do **not** use Y≈360–390 — that is Passwordless sudo.
+- Wipe **default** follows Partitions Encrypt (`packagechooserq.qml` `applyEncryptionWipeDefault`): LUKS → wipe on; plain → wipe off. User can still toggle. E2E: uncheck wipe only on LUKS path (`E2E_NO_LUKS=0`); non-LUKS leaves wipe off.
+- Wipe skip for e2e: plant `/tmp/marvinos-skip-luks-wipe` + `printf skip >/tmp/marvinos-luks-wipe.pref` in the live session (and sticky ids without `luks-wipe`). Do **not** type `marvinos.skip_luks_wipe` into live GRUB via QMP — it corrupts the cmdline. Summary may still list wipe in OCR; proceed only after skip plant so `marvinos-luks-prep-wipe` no-ops.
+- Postinstall LUKS OCR: match unlock *prompt* phrases only — never bare `luks-` (success lines also contain the UUID and caused password spam).
+- Live slim `NoDisplay`/`Hidden` undo is **allowlisted** on desktop installs (Settings/Tweaks/utilities show); control-center `gnome-*-panel.desktop` and junk helpers stay hidden so the app grid is not flooded
 - **Show passwords** helps verify both boxes match before Next.
 
 ### One-step, look, next-step
@@ -225,17 +245,20 @@ OCR frequently truncates or rewrites the title:
 | License | **Four required** accepts (AGPLv3, AS-IS, NVIDIA Driver, NVIDIA CUDA/cuDNN) — Next stays disabled until all are checked. Optional third-party notices may appear unchecked. Title-bar focus → **Tab → Space** four times (skip optional if needed) → title-bar → **Alt+N**. OCR: `agpl` / `as-is` / `nvidia` / `cuda` / `license` / `accept`. Do not click red-outline checkboxes (miss often). |
 | Location | **Esc** cancels the System Locale Setting popup (never **Alt+C** — that quits Calamares). Then you are on the Location page — **just Alt+N** (Next shortcut). Defaults are already fine. No map/Region/Zone/Change… clicks; **no title-bar focus-click** (reopens the locale dialog). If UI already flipped foreign: treat as Welcome language stuck — **Reset** and restore American English on Welcome before continuing (do not chase foreign Next mnemonics). |
 | Keyboard | **Do not product-pin layout.** Automation has mistyped layouts (cn / Serbian / Hebrew) by clicking/typing the wrong pane. Default path: screenshot → if left list already shows English (US) + US keycaps, title-bar → **Alt+N** only — no list clicks, no filter typing. If wrong layout: **do not** abs-click + type a filter (that selected cn/Hebrew/Serbian). Try Tab/arrows into the layout list, or one careful click on the **already-visible English (US) row** (not the model combo, not the test field), then prove highlight + type `Abc12345` in the test box → title-bar → **Alt+N**. |
-| Partitions | Prefer **Erase disk** + Encrypt. **Never Alt+C here** — Cancel’s mnemonic toggles **Encrypt**. Keep Calamares `windowSize: 1100px,700px` so passphrase **Dot row Y≈602** stays valid (1000×640 shifts the row to ≈575 and breaks automation). Encrypt **(330, 602)** off→on, Passphrase **(520, 602)** → Confirm **(780, 602)**. Prove green check + Next enabled → title-bar → **Alt+N**. Dismiss GNOME “connection failed” with Esc if offline net is blocked. |
+| Partitions | Prefer **Erase disk** + Encrypt. **Never Alt+C here** — Cancel’s mnemonic toggles **Encrypt**. Branding uses `windowExpanding: fullscreen` (maximized). Passphrase/confirm fields ≈Y**585–600** (above disk bars; Y≤560 empty, Y≥620 hits Current map). Passphrase **(480, Y)** → Confirm **(760, Y)**. Prove green check + Next → sidebar logo focus → **Alt+N** (never while focus in pw). Footer Next is **(1135, 785)** — **(1080, 775) hits Back**. Treat Keyboard after Partitions as Back mishit. |
 | License | Four required checkboxes (AGPL, AS-IS, Driver, CUDA/cuDNN). Title-bar → Tab/Space ×4 → **Alt+N**. |
-| Users | **One focus click** in Full name `(520,190)`, then **100% keyboard Tab** (immune to window Y jitter): ctrl-a/bs/`Marvin` → Tab → ctrl-a/bs/`marvin` → Tab → ctrl-a/bs/`marvinos` → Tab (Show pw) → Tab → ctrl-a/bs/PW → Tab → ctrl-a/bs/PW → Tab → Space (Reuse root) → Tab (Auto login) → Tab → Space (uncheck Validate) → title-bar → **Alt+N**. Toggle Reuse/Validate only once on retries. |
-| Extras | Order (top→bottom): Headless, OpenSSH (+fail2ban), GNOME Accessories, Random-wipe, Non-free firmware, Flathub, Snap, Passwordless sudo. **Uncheck** Random-wipe (must not stay on — 2 TiB wipe hangs forever). **Desktop e2e:** Tab/Space to **check OpenSSH** (default off — without it guest SSH verify fails). Leave Headless / Accessories unchecked unless testing those. **Headless e2e:** check Headless (forces SSH+fail2ban; greys Flathub/Snap/Accessories). Title-bar → **Alt+N**. Body text `optional extras` / `install profile` (not bare sidebar `summary`). **Automation trap:** Extras body mentions NVIDIA and the sidebar lists `license` — do **not** treat that as the License page (`e2e-calamares-full.py` must match Extras before License). |
+| Users | Fullscreen: click Full name `(520,125)` then **Tab chain** (Login→Hostname→Show-pw→PW→Confirm). Abs-clicks on Hostname/PW miss and type the password into Login (`bc12345`). After passwords: click Reuse band Y**430–455** x255, then Validate band Y**500–575** x255 (weak PW blocks Next). Sidebar → **Alt+N**. |
+| Extras | Uncheck wipe CheckBox `(322,390)` once. Plant skip via Alt+F2 **`touch /tmp/marvinos-skip-luks-wipe`** (bare touch — `bash -c touch /path` does **not** create the file) plus sticky ids **without** `luks-wipe` + `pref=skip`. GS defaultOn wipe still runs wipe if skip file missing (install stuck at 1% on tea/lunch i18n). Desktop: check SSH `(500,360)`. Sidebar → **Alt+N**. Summary must not list `luks-wipe`. |
+| Live GRUB | OCR often mangles footer (`Live, Boot Menu` → `live, boot nae`); match `boot menu` / `live, boot`. Menu text may be invisible (black box) — keys still work. E2E: **`e`** → End → append `marvinos.skip_luks_wipe` → **Ctrl-x** (wipe script honors cmdline). |
+| QMP type_text | Map `/`→`slash`, `-`→`minus`, `'`→`apostrophe`, `"`→`shift+apostrophe`, `%`→`shift+5`, `>`→`shift+dot`. Bare `key("/",…)` is **not** a valid qcode — wipe skip `touch /tmp/…` was a no-op until fixed. |
+| Extras sticky | `/tmp/marvinos-extras-ids` must win over GS in `marvinos-plant-extras-ids`. If GS still has `luks-wipe` only, SSH never enables → verify SSH empty OUT → cascade of false FAILs (looks like missing deb/branding). |
 | Summary | Body must say `this is an overview` / `ready to install`. Title-bar → **Alt+I**. Confirm “Install Now”: **Space**. Never match bare sidebar `summary`/`install`. |
 | Users stuck | If Alt+N types into Full name (`marvinnn`): passwords/validate failed or focus still in a field. Re-fill passwords (Confirm→Shift+Tab), uncheck Validate once, click Full name, then Alt+N. |
 | Live GRUB | Enter (mandatory) |
 | OVMF DVD | Esc → Down×2 → Enter |
 | Post-reboot frozen fb | After first→second or second→third reboot, OCR can stick forever on early dmesg (`usb 1-1: qemu usb tablet` at ~5.38s) while the guest is actually at LUKS/login. Kill any QMP watcher, `system_reset`, wait for real GRUB/LUKS OCR (ignore USB-tablet-only frames), unlock, continue. Do not wait hours on identical USB-tablet frames. |
 | Finished → Restart | After `installation complete` / `marvinos is installed`, title-bar → **Alt+R**. Norwegian UI (`Omstart`) may ignore Alt+R — Tab to Restart → Space, or `system_reset` if still on Finished. **Keep the ISO on ide2** through first/second reboot (product also tells the user not to remove media yet); detach only after `setup-completed` / login. `marvinos-reboot-after-install` must **not** eject the medium. |
-| Offline plant | Calamares `shellprocess@marvinos-offline-bundle` must **not** use `${ROOT}` on the command line (undefined → silent skip). Script self-discovers `calamares-root-*`. Marker: `/var/lib/marvinos/offline-bundle-installed`. Headless runner: `scripts/e2e-run-and-report.sh` (boot → install → three-reboot → `e2e-verify-guest.sh` log asserts). |
+| Offline plant | Calamares `shellprocess@marvinos-offline-bundle` must **not** use `${ROOT}` on the command line (undefined → silent skip). Script self-discovers `calamares-root-*`. Marker: `/var/lib/marvinos/offline-bundle-installed`. Headless runner: `scripts/e2e-run-and-report.sh` (boot → install → three-reboot → `e2e-verify-guest.sh` log asserts). **Ollama must be a full runtime:** stage `ollama/lib/ollama/llama-server` (from host `/usr/local/lib/ollama`) and/or `ollama/ollama-linux-amd64.tar.zst` — bare `ollama/bin/ollama` alone makes setup “succeed” while embeddings/generate 500 (`llama-server binary not found`). After restage, assert `test -x /usr/local/lib/ollama/llama-server` on the guest. Force restage with `MARVINOS_OFFLINE_FORCE=1`. |
 | Install-profile / fail2ban | **Calamares 3.3 `instances:` requirement:** EVERY `shellprocess@<id>` in `settings.conf` `sequence:` MUST have a matching entry under `instances:` (`id`, `module: shellprocess`, `config: shellprocess_<id>.conf`) — without it, Calamares 3.3 silently skips the job! Also never require `${gs[…]}` / `${ROOT}` on jobs that must run. Post-install **must** have `/var/lib/marvinos/install-profile`, non-empty `/var/lib/marvinos/packagechooser-ids`, and `/var/log/marvinos/apply-install-profile.ran`. **Headless purge trap:** never purge `wireplumber`, `adwaita-icon-theme`, `at-spi2-core`, or `desktop-base` — `marvinos-desktop` depends on `wireplumber` + `gir1.2-gtk-4.0`/`adw-1`. |
 | Install progress OCR | Do **not** treat `"failed" in t and "install" in t` as Calamares failure when OCR also shows GNOME **connection failed** / NM activation dialogs (offline e2e). Esc those dialogs; keep waiting for `installation complete`. |
 | Welcome language | Always force American English via combo before Next (`e2e-ensure-english.py`); OCR of the combo label is unreliable. |
@@ -248,12 +271,14 @@ Save new working coords here the moment they are proven (bullet appears / text a
 
 | Target | x | y | Notes |
 |--------|---|---|--------|
-| Calamares title-bar center | 640 | 95 | Focus only — never changes settings |
-| Partitions → Encrypt checkbox | 330 | 602 | Off→on clears polluted fields (`windowSize` 1100×700). Do not use Alt+C. |
-| Partitions → Passphrase field | 520 | 602 | Dot-row Y≈602. Prove bullets + green check + Next enabled. |
-| Partitions → Confirm passphrase | 780 | 602 | Abs-click (Tab may focus Show first). |
-| Users → Full name field | 500 | 190 | After title-bar click; into “Your full name” box (not the header). Prove letter appears before Tabbing. Login/hostname often auto-derive. |
-| Users → Validate password quality **checkmark** | 305 | 563 | **Click the checkmark — do not Space**. y≈563 when Reuse-root is checked (root fields hidden); lower if root fields visible. **One click only**. Prove unchecked (ink≈0) → title bar → **Alt+N**. Reuse-root checkmark ≈ `(318,488)`. Full name `(520,187)`. |
+| Calamares focus (fullscreen) | **90** | **72** | Fullscreen has **no WM title bar** — click product **logo / top of left sidebar** only. Old windowed title-bar `(640,95)` hits content and breaks Alt+N. |
+| Partitions → Passphrase / Confirm | 480 / 760 | **585–600** | Measured fullscreen 1280×800. Fields just above disk bars. Never Alt+C. |
+| Users → Full name / Login / Hostname | 520 | **125 / 187 / 275** | Measured fullscreen. Old (520,155) missed between name+login. |
+| Users → Password / Confirm | 400 / 800 | **378** | Side-by-side. Type without ctrl-a on empty. |
+| Users → Reuse root | 255 | **443** | While root section visible. |
+| Users → Validate quality | 255 | **514** | Click **after** Reuse (layout shift). Must uncheck or Next stays disabled. |
+| Extras → Headless / SSH / wipe | 500 / 500 / **322** | **290 / 360 / 390** | Wipe = CheckBox at (322,390). Label Y≥420 hits passwordless. |
+| Footer Next | **1135** | **785** | Measured: Back≈1045, Next≈1135, Cancel≈1230. Old (1080,775) was Back. |
 | Welcome → language combo | 370 | 695 | Opens list; type `American English` + Enter. Wrong click near `(220,700)` hits About. |
 | Extras → Headless row | 500 | 222 | Click row label inside card (`x≈300..1160`) — `MouseArea` calls `box.toggle()` once; **do NOT send Space afterwards**. Old `x=48` missed outside window. |
 | Extras → OpenSSH row | 500 | 285 | Click row label inside card — **no trailing Space**. |
