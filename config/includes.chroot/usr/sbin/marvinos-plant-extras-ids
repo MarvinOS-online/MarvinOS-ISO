@@ -13,27 +13,41 @@ HOST_LOG=/var/log/marvinos/plant-extras-ids-host.log
   echo "==== $(date -Is) plant start envIDS=${MARVINOS_EXTRAS_IDS:-<unset>}"
 } >>"${HOST_LOG}" 2>/dev/null || true
 
-IDS="${MARVINOS_EXTRAS_IDS:-}"
-IDS="${IDS//\'/}"
-IDS="${IDS//\"/}"
-IDS="$(printf '%s' "$IDS" | tr -d '[:space:]')"
+# Priority (high → low):
+# 1) /tmp/marvinos-extras-ids — e2e/automation sticky (must beat GS; Calamares
+#    often still has luks-wipe in packagechooserq after a missed uncheck)
+# 2) MARVINOS_EXTRAS_IDS from shellprocess ${gs[…]} expansion
+# 3) /var/lib/marvinos/packagechooser-ids (prior plant / live)
+IDS=""
 
-try_file() {
-  local f="$1"
-  [[ -z "$IDS" && -f "$f" ]] || return 0
-  local v
+read_ids_file() {
+  local f="$1" v
+  [[ -f "$f" ]] || return 1
   v="$(tr -d '[:space:]' <"$f" 2>/dev/null || true)"
   v="${v//\'/}"
   v="${v//\"/}"
   if [[ -n "$v" && "$v" != "null" && "$v" != "~" ]]; then
     IDS="$v"
+    return 0
   fi
+  return 1
 }
 
-try_file /var/lib/marvinos/packagechooser-ids
-try_file /tmp/marvinos-extras-ids
+if read_ids_file /tmp/marvinos-extras-ids; then
+  log "using e2e/live sticky /tmp/marvinos-extras-ids → ${IDS}"
+else
+  IDS="${MARVINOS_EXTRAS_IDS:-}"
+  IDS="${IDS//\'/}"
+  IDS="${IDS//\"/}"
+  IDS="$(printf '%s' "$IDS" | tr -d '[:space:]')"
+  if [[ -n "$IDS" && "$IDS" != "null" && "$IDS" != "~" ]]; then
+    log "using MARVINOS_EXTRAS_IDS from GS → ${IDS}"
+  else
+    IDS=""
+    read_ids_file /var/lib/marvinos/packagechooser-ids || true
+  fi
+fi
 
-# Prefer non-empty sticky over empty env
 if [[ -z "$IDS" || "$IDS" == "null" || "$IDS" == "~" ]]; then
   IDS=""
 fi

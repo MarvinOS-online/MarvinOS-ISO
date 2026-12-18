@@ -83,9 +83,12 @@ gnome-tweaks
 gnome-shell-extensions
 gnome-shell-extension-manager
 gnome-shell-extension-prefs
+gnome-shell-extension-dashtodock
 gnome-browser-connector
 gnome-software
 gnome-software-plugin-deb
+gnome-software-plugin-flatpak
+chromium
 network-manager
 network-manager-gnome
 pipewire-audio
@@ -122,6 +125,7 @@ cryptsetup
 cryptsetup-initramfs
 btrfs-progs
 zenity
+wmctrl
 keyutils
 gdisk
 dosfstools

@@ -6,34 +6,63 @@ set +e
 
 log() { echo "marvinos-luks-prep-wipe: $*" >&2; }
 
+# Hard skip for e2e/automation (planted before Install; no sudo needed).
+# Product UI default for Random-wipe stays ON — this file is opt-out only.
+if [[ -f /tmp/marvinos-skip-luks-wipe ]] || grep -qw 'marvinos.skip_luks_wipe' /proc/cmdline 2>/dev/null; then
+  log "skip file/cmdline present — skipping random wipe"
+  exit 0
+fi
+
 want_wipe=0
+pref_set=0
+
 case "${MARVINOS_LUKS_WIPE:-}" in
-  1|yes|true|always|wipe) want_wipe=1 ;;
-  0|no|false|skip|never) want_wipe=0 ;;
+  1|yes|true|always|wipe) want_wipe=1; pref_set=1 ;;
+  0|no|false|skip|never) want_wipe=0; pref_set=1 ;;
 esac
 
-pref=/var/lib/marvinos/luks-wipe.pref
-if [[ -f "$pref" ]]; then
+for pref in /tmp/marvinos-luks-wipe.pref /var/lib/marvinos/luks-wipe.pref; do
+  [[ -f "$pref" ]] || continue
   val=$(tr '[:upper:]' '[:lower:]' <"$pref" | tr -d '[:space:]')
   case "$val" in
-    1|yes|wipe) want_wipe=1 ;;
-    0|no|skip) want_wipe=0 ;;
+    1|yes|wipe) want_wipe=1; pref_set=1 ;;
+    0|no|skip) want_wipe=0; pref_set=1 ;;
   esac
-fi
+done
 
-# Extras checkboxes (packagechooserq) → GS → env MARVINOS_EXTRAS_IDS
-IDS="${MARVINOS_EXTRAS_IDS:-}"
-IDS="${IDS//\'/}"
-IDS="${IDS//\"/}"
-IDS="$(echo "$IDS" | tr -d '[:space:]')"
-if [[ ",${IDS}," == *",luks-wipe,"* ]]; then
-  want_wipe=1
-fi
-
-# Legacy file drop (optional tooling / older hooks)
-sel=/var/lib/marvinos/packagechooser-ids
-if [[ -f "$sel" ]] && grep -E '(^|,)luks-wipe(,|$)' "$sel" >/dev/null 2>&1; then
-  want_wipe=1
+# Sticky file (e2e / plant-extras-ids) is authoritative when present — Calamares
+# GS can lag the Extras checkboxes. Prefer /tmp (e2e, no sudo) over /var/lib.
+# Do NOT let GS override an explicit pref=skip / sticky without luks-wipe.
+sel=""
+for f in /tmp/marvinos-extras-ids /var/lib/marvinos/packagechooser-ids; do
+  if [[ -f "$f" ]]; then
+    sel="$f"
+    break
+  fi
+done
+if [[ -n "$sel" ]]; then
+  if grep -E '(^|,)luks-wipe(,|$)' "$sel" >/dev/null 2>&1; then
+    want_wipe=1
+    log "sticky $sel requests wipe"
+  else
+    want_wipe=0
+    log "sticky $sel has no luks-wipe — skipping wipe (overrides GS)"
+  fi
+elif [[ "$pref_set" -eq 1 ]]; then
+  log "using explicit pref/env want_wipe=${want_wipe} (GS not consulted)"
+else
+  # No sticky, no explicit pref — use GS plant file or env from shellprocess.
+  IDS="${MARVINOS_EXTRAS_IDS:-}"
+  if [[ -f /tmp/marvinos-extras-ids-from-gs ]]; then
+    IDS="$(tr -d '[:space:]' </tmp/marvinos-extras-ids-from-gs)"
+  fi
+  IDS="${IDS//\'/}"
+  IDS="${IDS//\"/}"
+  IDS="$(echo "$IDS" | tr -d '[:space:]')"
+  if [[ ",${IDS}," == *",luks-wipe,"* ]]; then
+    want_wipe=1
+    log "GS ids request wipe (${IDS})"
+  fi
 fi
 
 if [[ "$want_wipe" -ne 1 ]]; then

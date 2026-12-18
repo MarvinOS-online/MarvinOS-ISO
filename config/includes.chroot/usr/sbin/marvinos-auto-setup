@@ -60,6 +60,41 @@ plymouth_msg() {
 }
 
 DETAIL_LOG=/var/log/marvinos-auto-setup-detail.log
+CONSOLE_TAIL_PID=
+
+# Stream the live install/setup log on the text console so the user can watch
+# progress in real time (replaces a one-liner that only points at the log path).
+console_tail_start() {
+  local logf="${1:-${DETAIL_LOG}}"
+  console_tail_stop
+  : >>"${logf}" 2>/dev/null || true
+  console_msg "installation continuing — live log below (${logf})"
+  # Prefer tty1 (where the user already is after plymouth quit); fall back to console.
+  local out=/dev/tty1
+  if [[ ! -w "${out}" ]]; then
+    out=/dev/console
+  fi
+  if [[ -w "${out}" ]]; then
+    # nohup so the follower survives if the parent shell is interrupted briefly;
+    # we still track the PID and stop it cleanly on phase exit / reboot.
+    nohup tail -n 40 -F "${logf}" >"${out}" 2>/dev/null &
+    CONSOLE_TAIL_PID=$!
+    disown "${CONSOLE_TAIL_PID}" 2>/dev/null || true
+    log "console log tail pid=${CONSOLE_TAIL_PID} → ${out}"
+  else
+    log "console log tail skipped (no writable tty)"
+  fi
+}
+
+console_tail_stop() {
+  if [ -n "${CONSOLE_TAIL_PID:-}" ]; then
+    kill "${CONSOLE_TAIL_PID}" 2>/dev/null || true
+    wait "${CONSOLE_TAIL_PID}" 2>/dev/null || true
+    CONSOLE_TAIL_PID=
+  fi
+  # Best-effort: any leftover tails of our detail log
+  pkill -f "tail -n 40 -F ${DETAIL_LOG}" 2>/dev/null || true
+}
 
 # Keep refreshing splash + console so long model pulls still show context.
 # Also surface the last lines of the detail log so the console is not a frozen
@@ -67,6 +102,7 @@ DETAIL_LOG=/var/log/marvinos-auto-setup-detail.log
 plymouth_pulse_start() {
   local text="$1"
   plymouth_msg "${text}"
+  console_tail_start "${DETAIL_LOG}"
   (
     local n=0
     while true; do
@@ -81,14 +117,13 @@ plymouth_pulse_start() {
       else
         plymouth_msg "${text}  [${n}s elapsed — still working]"
       fi
-      # Full-ish heartbeat on tty so users who switch VT see movement
-      console_msg "still working (${n}s) — see ${DETAIL_LOG}"
     done
   ) &
   PLYMOUTH_PULSE_PID=$!
 }
 
 plymouth_pulse_stop() {
+  console_tail_stop
   if [ -n "${PLYMOUTH_PULSE_PID:-}" ]; then
     kill "${PLYMOUTH_PULSE_PID}" 2>/dev/null || true
     wait "${PLYMOUTH_PULSE_PID}" 2>/dev/null || true
@@ -216,6 +251,23 @@ if grep -qs 'marvinos.skip_auto_setup=1' /proc/cmdline 2>/dev/null \
   log "opt-out present — skip"
   exit 0
 fi
+
+# Heal installer Plymouth text left on the target when rebuild-initramfs
+# previously exited early (no update-initramfs.orig after live purge).
+ensure_installed_plymouth() {
+  local script=/usr/share/plymouth/themes/ceratopsian/ceratopsian.script
+  local helper=/usr/share/marvinos/plymouth/install-wait-message.sh
+  [ -x "${helper}" ] || return 0
+  if [ -f "${script}" ] && grep -qF 'Please wait. The installer is loading.' "${script}"; then
+    log "stripping installer Plymouth wait text from installed theme"
+    "${helper}" installed || true
+    if command -v update-initramfs >/dev/null 2>&1; then
+      update-initramfs -u >/dev/null 2>&1 || true
+      log "update-initramfs after Plymouth strip"
+    fi
+  fi
+}
+ensure_installed_plymouth
 
 # Third reboot (or any later boot): setup already finished → release login.
 if [ -f "${MARKER}" ]; then

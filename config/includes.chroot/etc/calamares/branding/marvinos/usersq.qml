@@ -17,6 +17,114 @@ Page {
     readonly property color okBg: "#F0FFF0"
     readonly property color badBg: "#EBCED1"
     readonly property color emptyBg: "#FBFBFB"
+    // Calamares Config::PasswordValidity: Valid=0, Weak=1, Invalid=2
+    readonly property int pwValid: 0
+    readonly property int pwWeak: 1
+    readonly property int pwInvalid: 2
+
+    function userPwMismatch() {
+        return pw1.text.length > 0 && pw2.text.length > 0 && pw1.text !== pw2.text
+    }
+    function rootFieldsBlank() {
+        return rpw1.text.length === 0 && rpw2.text.length === 0
+    }
+    function rootPwMismatch() {
+        // Only when the user is setting a root password (not leaving blank).
+        return !root.rootFieldsBlank()
+               && rpw1.text.length > 0 && rpw2.text.length > 0
+               && rpw1.text !== rpw2.text
+    }
+    // Backend (libpwquality score, minLength, …) — not a local length-only guess.
+    function userPwBad() {
+        return pw1.text.length > 0 && pw2.text.length > 0 && pw1.text === pw2.text
+               && config.userPasswordValidity !== root.pwValid
+               && (config.requireStrongPasswords || config.userPasswordValidity === root.pwInvalid)
+    }
+    function rootPwBad() {
+        return !root.rootFieldsBlank()
+               && rpw1.text.length > 0 && rpw2.text.length > 0
+               && rpw1.text === rpw2.text
+               && config.rootPasswordValidity !== root.pwValid
+               && (config.requireStrongPasswords || config.rootPasswordValidity === root.pwInvalid)
+    }
+    function refreshUserPwMessages() {
+        const mismatch = root.userPwMismatch()
+        pwMismatch.visible = mismatch
+        // Show Calamares' real reason (e.g. libpwquality "Password is too weak")
+        // whenever both fields match and status is not Valid.
+        const showQuality = !mismatch && pw1.text.length > 0 && pw2.text.length > 0
+                            && config.userPasswordValidity !== root.pwValid
+        pwQuality.visible = showQuality
+        if (showQuality)
+            pwQuality.text = config.userPasswordMessage.length
+                ? config.userPasswordMessage
+                : qsTr("Password is too weak. Choose a stronger password, or uncheck “Validate password quality” to continue anyway.")
+    }
+    function refreshRootPwMessages() {
+        if (root.rootFieldsBlank()) {
+            rootMismatch.visible = false
+            rootQuality.visible = false
+            return
+        }
+        const mismatch = root.rootPwMismatch()
+        rootMismatch.visible = mismatch
+        const showQuality = !mismatch
+                            && rpw1.text.length > 0 && rpw2.text.length > 0
+                            && config.rootPasswordValidity !== root.pwValid
+        rootQuality.visible = showQuality
+        if (showQuality)
+            rootQuality.text = config.rootPasswordMessage.length
+                ? config.rootPasswordMessage
+                : qsTr("Root password is too weak. It uses the same rules as the user password.")
+    }
+    function syncUserSecondary() {
+        if (pw1.text === pw2.text)
+            config.setUserPasswordSecondary(pw2.text)
+        root.refreshUserPwMessages()
+    }
+    // Sticky for shellprocess@marvinos-root-password (never ${gs[bool]} — Calamares
+    // does not expand booleans and aborts with "variables that are not defined").
+    function plantRootModeFlag(keep) {
+        const path = keep ? "/tmp/marvinos-root-keep.flag"
+                          : "/tmp/marvinos-root-disable.flag"
+        rootModeFlag.grabToImage(function (result) {
+            result.saveToFile(path)
+        }, Qt.size(2, 2))
+    }
+    function syncRootSecondary() {
+        // Blank root: reuse-user for isReady only; plant disable sticky so the
+        // always-run shellprocess locks root after SetPasswordJob.
+        if (root.rootFieldsBlank()) {
+            config.setReuseUserPasswordForRoot(true)
+            root.plantRootModeFlag(false)
+            root.refreshRootPwMessages()
+            return
+        }
+        config.setReuseUserPasswordForRoot(false)
+        config.setRootPassword(rpw1.text)
+        config.setRootPasswordSecondary(rpw2.text)
+        root.plantRootModeFlag(true)
+        root.refreshRootPwMessages()
+    }
+
+    // 1×1 grab target for plantRootModeFlag (QtQuick; no extra QML modules).
+    Item {
+        id: rootModeFlag
+        width: 2
+        height: 2
+        visible: false
+        Component.onCompleted: root.plantRootModeFlag(root.rootFieldsBlank() ? false : true)
+    }
+
+    Connections {
+        target: config
+        function onUserPasswordStatusChanged() { root.refreshUserPwMessages() }
+        function onRootPasswordStatusChanged() { root.refreshRootPwMessages() }
+        function onRequireStrongPasswordsChanged() {
+            root.refreshUserPwMessages()
+            root.refreshRootPwMessages()
+        }
+    }
 
     ScrollView {
         anchors.fill: parent
@@ -151,7 +259,17 @@ Page {
                     echoMode: root.showPasswords ? TextInput.Normal : TextInput.Password
                     passwordMaskDelay: 300
                     inputMethodHints: Qt.ImhNoAutoUppercase
-                    onTextChanged: config.setUserPassword(text)
+                    onTextChanged: {
+                        config.setUserPassword(text)
+                        root.syncUserSecondary()
+                    }
+                    background: Rectangle {
+                        radius: 4
+                        color: !pw1.text.length ? root.emptyBg
+                             : (root.userPwMismatch() || root.userPwBad()) ? root.badBg
+                             : root.okBg
+                        border.color: "#ccc"
+                    }
                 }
                 TextField {
                     id: pw2
@@ -161,13 +279,15 @@ Page {
                     echoMode: root.showPasswords ? TextInput.Normal : TextInput.Password
                     passwordMaskDelay: 300
                     inputMethodHints: Qt.ImhNoAutoUppercase
-                    onTextChanged: {
-                        if (pw1.text === text) {
-                            config.setUserPasswordSecondary(text)
-                            pwMismatch.visible = false
-                        } else {
-                            pwMismatch.visible = true
-                        }
+                    onTextChanged: root.syncUserSecondary()
+                    background: Rectangle {
+                        radius: 4
+                        color: !pw2.text.length ? root.emptyBg
+                             : root.userPwMismatch() ? root.badBg
+                             : root.userPwBad() ? root.badBg
+                             : (pw1.text.length && pw1.text === pw2.text) ? root.okBg
+                             : root.emptyBg
+                        border.color: "#ccc"
                     }
                 }
             }
@@ -175,8 +295,17 @@ Page {
                 id: pwMismatch
                 visible: false
                 Layout.fillWidth: true
+                wrapMode: Text.WordWrap
                 color: "#8B1A1A"
                 text: qsTr("The passwords do not match.")
+            }
+            Label {
+                id: pwQuality
+                visible: false
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: "#8B1A1A"
+                text: ""
             }
             Label {
                 Layout.fillWidth: true
@@ -186,42 +315,66 @@ Page {
                 text: qsTr("Enter the same password twice, so that it can be checked for typing errors.")
             }
 
-            CheckBox {
-                id: reuseRoot
-                visible: config.writeRootPassword
-                text: qsTr("Reuse user password as root password")
-                checked: config.reuseUserPasswordForRoot
-                onCheckedChanged: config.setReuseUserPasswordForRoot(checked)
-            }
-
-            ColumnLayout {
-                visible: config.writeRootPassword && !reuseRoot.checked
+            Label { text: qsTr("Root password (optional)") }
+            Label {
                 Layout.fillWidth: true
-                spacing: 8
-                Label { text: qsTr("Choose a root password.") }
-                RowLayout {
+                wrapMode: Text.WordWrap
+                font.pointSize: 8
+                color: "#6D6D6D"
+                text: qsTr("Leave both fields blank to disable the root account. If you set a password, it is checked with the same rules as the user password.")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                TextField {
+                    id: rpw1
                     Layout.fillWidth: true
-                    spacing: 12
-                    TextField {
-                        id: rpw1
-                        Layout.fillWidth: true
-                        placeholderText: qsTr("Root password")
-                        text: config.rootPassword
-                        echoMode: root.showPasswords ? TextInput.Normal : TextInput.Password
-                        onTextChanged: config.setRootPassword(text)
-                    }
-                    TextField {
-                        id: rpw2
-                        Layout.fillWidth: true
-                        placeholderText: qsTr("Repeat root password")
-                        text: config.rootPasswordSecondary
-                        echoMode: root.showPasswords ? TextInput.Normal : TextInput.Password
-                        onTextChanged: {
-                            if (rpw1.text === text)
-                                config.setRootPasswordSecondary(text)
-                        }
+                    placeholderText: qsTr("Root password")
+                    // Do not bind config.rootPassword — while blank we set
+                    // reuseUserPasswordForRoot(true), and that getter returns the
+                    // *user* password (would fill these boxes incorrectly).
+                    echoMode: root.showPasswords ? TextInput.Normal : TextInput.Password
+                    onTextChanged: root.syncRootSecondary()
+                    background: Rectangle {
+                        radius: 4
+                        color: root.rootFieldsBlank() ? root.emptyBg
+                             : (root.rootPwMismatch() || root.rootPwBad()) ? root.badBg
+                             : rpw1.text.length ? root.okBg : root.emptyBg
+                        border.color: "#ccc"
                     }
                 }
+                TextField {
+                    id: rpw2
+                    Layout.fillWidth: true
+                    placeholderText: qsTr("Repeat root password")
+                    echoMode: root.showPasswords ? TextInput.Normal : TextInput.Password
+                    onTextChanged: root.syncRootSecondary()
+                    background: Rectangle {
+                        radius: 4
+                        color: root.rootFieldsBlank() ? root.emptyBg
+                             : root.rootPwMismatch() ? root.badBg
+                             : root.rootPwBad() ? root.badBg
+                             : (rpw1.text.length && rpw1.text === rpw2.text) ? root.okBg
+                             : root.emptyBg
+                        border.color: "#ccc"
+                    }
+                }
+            }
+            Label {
+                id: rootMismatch
+                visible: false
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: "#8B1A1A"
+                text: qsTr("The root passwords do not match.")
+            }
+            Label {
+                id: rootQuality
+                visible: false
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: "#8B1A1A"
+                text: ""
             }
 
             CheckBox {
@@ -231,13 +384,28 @@ Page {
             }
 
             CheckBox {
+                id: validatePw
                 visible: config.permitWeakPasswords
                 text: qsTr("Validate password quality")
                 checked: config.requireStrongPasswords
-                onCheckedChanged: config.setRequireStrongPasswords(checked)
+                onCheckedChanged: {
+                    config.setRequireStrongPasswords(checked)
+                    root.syncUserSecondary()
+                    root.syncRootSecondary()
+                }
+            }
+            Label {
+                visible: validatePw.visible
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                font.pointSize: 8
+                color: "#6D6D6D"
+                text: qsTr("Checked by default. Uncheck to allow a weak password and continue. When checked, Calamares rejects passwords that fail quality checks (even if they look long enough) — the reason appears above.")
             }
 
             Item { Layout.preferredHeight: 16 }
         }
     }
+
+    Component.onCompleted: root.syncRootSecondary()
 }

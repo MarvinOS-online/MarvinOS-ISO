@@ -2,8 +2,9 @@
 componentName: marvinos
 welcomeStyleCalamares: true
 welcomeExpandingLogo: true
-windowExpanding: normal
-# Fit 1280×720/800 VMs (GNOME top bar eats height); ScrollViews handle overflow.
+# Maximize installer by default (plan: full desktop behind + maximized Calamares).
+windowExpanding: fullscreen
+# Fallback size when fullscreen is unavailable; ScrollViews handle overflow.
 windowSize: 1100px,700px
 windowPlacement: center
 

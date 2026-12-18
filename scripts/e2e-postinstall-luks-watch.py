@@ -12,10 +12,11 @@ import time
 from pathlib import Path
 
 QMP = "/var/run/qemu-server/100.qmp"
-PW = "Abc12345"
+PW = "M4rvinOS9Test42"
 TAG = "e2e_post"
 PROFILE = (os.environ.get("E2E_PROFILE") or "desktop").strip().lower()
 SHOT_DIR = Path(os.environ.get("E2E_SHOT_DIR", "")) if os.environ.get("E2E_SHOT_DIR") else None
+NO_LUKS = (os.environ.get("E2E_NO_LUKS") or "").strip().lower() in ("1", "true", "yes")
 
 
 def save_phase(png: str, name: str, overwrite: bool = False) -> None:
@@ -113,7 +114,19 @@ def unlock(s):
 
 
 def is_luks(t: str) -> bool:
-    return any(x in t for x in ("please unlock disk", "unlock disk", "passphrase for", "luks-"))
+    # Require a real unlock prompt. Do NOT match bare "luks-<uuid>" — that also
+    # appears in "cryptsetup: luks-…: set up successfully" and caused password spam.
+    if "set up successfully" in t:
+        return False
+    return any(
+        x in t
+        for x in (
+            "please unlock disk",
+            "unlock disk",
+            "passphrase for",
+            "type luks passphrase",
+        )
+    )
 
 
 def is_headless_ready(t: str) -> bool:
@@ -219,6 +232,10 @@ def main():
             last_fp = fp
 
         if is_luks(t):
+            if NO_LUKS:
+                save_phase(png, "16_FALSE_LUKS_SPLASH_FAIL.png", overwrite=True)
+                print("FALSE_LUKS_SPLASH", flush=True)
+                raise SystemExit(19)
             unlocks += 1
             save_phase(png, f"16_luks_unlock_boot{unlocks}.png")
             unlock(s)

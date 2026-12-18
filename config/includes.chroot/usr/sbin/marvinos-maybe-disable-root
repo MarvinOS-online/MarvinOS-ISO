@@ -1,0 +1,64 @@
+#!/bin/bash
+# After usersq SetPasswordJob: if the Users page left root blank, Calamares
+# briefly sets root's password equal to the user (reuseUserPasswordForRoot hack
+# so Next stays enabled under password validation). Lock root afterward.
+#
+# Do NOT take ${gs[reuseRootPassword]} from Calamares — booleans are not
+# expanded into shellprocess commands (missing-variable install error). Use
+# sticky flags planted by usersq.qml instead:
+#   /tmp/marvinos-root-keep.flag     → leave root password alone
+#   /tmp/marvinos-root-disable.flag  → lock root
+# Newer mtime wins; if neither exists, default to lock (blank-root product intent).
+set +e
+
+KEEP=/tmp/marvinos-root-keep.flag
+DISABLE=/tmp/marvinos-root-disable.flag
+
+should_lock() {
+  if [[ -f "$KEEP" ]] && [[ -f "$DISABLE" ]]; then
+    # Prefer the newer signal from the Users page.
+    if [[ "$DISABLE" -nt "$KEEP" ]]; then
+      return 0
+    fi
+    return 1
+  fi
+  if [[ -f "$KEEP" ]]; then
+    return 1
+  fi
+  # disable flag only, or no flags → lock
+  return 0
+}
+
+if ! should_lock; then
+  echo "marvinos: root password kept (Users page set a root password)" \
+    >>/tmp/marvinos-install-progress.log 2>/dev/null || true
+  exit 0
+fi
+
+disable_one() {
+  local root="$1"
+  if [[ ! -f "$root/etc/passwd" ]]; then
+    return 0
+  fi
+  if command -v chroot >/dev/null 2>&1; then
+    chroot "$root" usermod -p '!' root 2>/dev/null && return 0
+  fi
+  # Fallback: prefix hash with ! in /etc/shadow
+  if [[ -f "$root/etc/shadow" ]]; then
+    sed -i -E 's/^root:[^:]*:/root:!:/' "$root/etc/shadow" 2>/dev/null || true
+  fi
+}
+
+ch="$(mount 2>/dev/null | grep proc | grep calamares | awk '{print $3}' | sed -e 's#/proc##g' | head -1 || true)"
+if [[ -n "$ch" && -d "$ch/etc" ]]; then
+  disable_one "$ch"
+fi
+for d in /tmp/calamares-root-* /var/tmp/calamares-root-*; do
+  if [[ -d "$d/etc" && -d "$d/usr" ]]; then
+    disable_one "$d"
+  fi
+done
+
+echo "marvinos: root account locked (blank root password on Users page)" \
+  >>/tmp/marvinos-install-progress.log 2>/dev/null || true
+exit 0

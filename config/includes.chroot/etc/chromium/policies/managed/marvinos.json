@@ -1,0 +1,10 @@
+{
+  "HomepageLocation": "about:blank",
+  "HomepageIsNewTabPage": true,
+  "NewTabPageLocation": "chrome://new-tab-page",
+  "RestoreOnStartup": 5,
+  "RestoreOnStartupURLs": [],
+  "BookmarkBarEnabled": false,
+  "ImportBookmarks": false,
+  "ShowHomeButton": false
+}

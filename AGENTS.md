@@ -482,6 +482,11 @@ strings "$(readlink -f /etc/alternatives/desktop-login-background)" | grep -iE '
 grep '^logo=' /etc/gdm3/greeter.dconf-defaults
 grep -r picture-uri /etc/dconf/db/gdm.d/ 2>/dev/null
 # expect vendor-logos path + marvinos wallpaper — not ceratopsian "debian 13"
+# GNOME Background picker: only MarvinOS (no debian-*/adwaita/amber/blobs)
+ls /usr/share/gnome-background-properties/
+# expect: marvinos.xml only
+ls /usr/share/backgrounds/
+# expect: marvinos/ only
 ```
 
 ### Pass / fail for agents

@@ -86,19 +86,46 @@ HOSTLOG=/var/log/marvinos/install-initramfs.host.log
   readlink -f "$ROOT/usr/sbin/update-initramfs" 2>&1
 } | tee -a "$LOG" "$HOSTLOG"
 
-# Always prefer the real binary on the target.
+# Live ISO Plymouth says "Please wait. The installer is loading." — strip that
+# from the *installed* theme BEFORE any early-exit, then bake initrd. After
+# remove-live purges live-boot, update-initramfs.orig.* is often gone and the
+# plain update-initramfs binary is the real one — never skip strip/rebuild.
+if [[ -x /usr/share/marvinos/plymouth/install-wait-message.sh ]]; then
+  /usr/share/marvinos/plymouth/install-wait-message.sh installed "$ROOT" \
+    2>&1 | tee -a "$LOG" "$HOSTLOG" || true
+elif [[ -x "$ROOT/usr/share/marvinos/plymouth/install-wait-message.sh" ]]; then
+  # Host invokes with absolute path under ROOT (chroot strip needs no ROOT arg).
+  chroot "$ROOT" /usr/share/marvinos/plymouth/install-wait-message.sh installed \
+    2>&1 | tee -a "$LOG" "$HOSTLOG" || true
+fi
+
+# Prefer diverted original when present; otherwise use plain update-initramfs
+# once it is no longer the live-boot wrapper.
+UPD_BIN=""
 if [[ -x "$ROOT/usr/sbin/update-initramfs.orig.initramfs-tools" ]]; then
   rm -f "$ROOT/usr/sbin/update-initramfs"
   ln -sf update-initramfs.orig.initramfs-tools "$ROOT/usr/sbin/update-initramfs"
+  UPD_BIN="/usr/sbin/update-initramfs.orig.initramfs-tools"
   echo "forced symlink: update-initramfs -> update-initramfs.orig.initramfs-tools" \
     | tee -a "$LOG" "$HOSTLOG"
+elif [[ -x "$ROOT/usr/sbin/update-initramfs" ]]; then
+  if grep -q 'live-boot\|live-tools' "$ROOT/usr/sbin/update-initramfs" 2>/dev/null; then
+    UPD_BIN=""
+    echo "WARN: update-initramfs still looks like a live divert wrapper" \
+      | tee -a "$LOG" "$HOSTLOG"
+  else
+    UPD_BIN="/usr/sbin/update-initramfs"
+    echo "using plain update-initramfs (no .orig divert left after live purge)" \
+      | tee -a "$LOG" "$HOSTLOG"
+  fi
 fi
 
-if [[ ! -x "$ROOT/usr/sbin/update-initramfs.orig.initramfs-tools" ]]; then
+if [[ -z "$UPD_BIN" ]]; then
   {
-    echo "ERROR: no real update-initramfs binary found on target"
+    echo "ERROR: no usable update-initramfs binary on target"
     ls -la "$ROOT/usr/sbin/update-initramfs"* 2>&1
     echo "marvinos-rebuild-initramfs: FAILED (no binary) $(date -Is)"
+    echo "NOTE: installer Plymouth wait text was still stripped above if present"
   } | tee -a "$LOG" "$HOSTLOG"
   exit 0
 fi
@@ -107,7 +134,7 @@ fi
 /usr/sbin/marvinos-ensure-crypttab-initramfs "$ROOT" || true
 
 {
-  echo "----- running chroot update-initramfs.orig -u -k all -v -----"
+  echo "----- running chroot $UPD_BIN -u -k all -v -----"
 } | tee -a "$LOG" "$HOSTLOG"
 
 # Bind-mount essentials if missing (Calamares mount job usually provides them).
@@ -124,8 +151,7 @@ for mp in proc sys dev run; do
   fi
 done
 
-chroot "$ROOT" /usr/sbin/update-initramfs.orig.initramfs-tools -u -k all -v \
-  >>"$LOG" 2>&1
+chroot "$ROOT" "$UPD_BIN" -u -k all -v >>"$LOG" 2>&1
 echo "update-initramfs exit=$?" | tee -a "$LOG" "$HOSTLOG"
 
 for m in "${need_umount[@]}"; do

@@ -116,7 +116,9 @@ DESKTOP_PKGS=(
   gnome-sushi evince zenity yelp gnome-keyring libpam-gnome-keyring
   gvfs gvfs-backends gvfs-fuse gnome-screenshot gnome-tweaks
   gnome-shell-extensions gnome-shell-extension-manager gnome-shell-extension-prefs
+  gnome-shell-extension-dashtodock
   gnome-browser-connector gnome-software gnome-software-plugin-deb
+  chromium
   network-manager-gnome pipewire-audio wireplumber fonts-cantarell
   desktop-base xwayland at-spi2-core
 )
@@ -133,16 +135,20 @@ HEADLESS_PURGE_PKGS=(
   gnome-text-editor gnome-calculator loupe file-roller gnome-system-monitor
   gnome-disk-utility baobab gnome-logs gnome-sushi evince zenity yelp
   gnome-keyring libpam-gnome-keyring gvfs gvfs-backends gvfs-fuse
-  gnome-screenshot gnome-tweaks gnome-shell-extensions
+  gnome-screenshot gnome-tweaks   gnome-shell-extensions
   gnome-shell-extension-manager gnome-shell-extension-prefs
+  gnome-shell-extension-dashtodock
   gnome-browser-connector gnome-software gnome-software-plugin-deb
+  chromium
   network-manager-gnome xwayland
 )
 
 # Optional accessories (also purged on headless).
 ACCESSORIES_PKGS=(
+  # Intentionally omit gnome-backgrounds — Debian/GNOME stock wallpapers stay out
+  # of Settings → Background (MarvinOS art only; see 0900 branding hook).
   gnome-characters gnome-clocks gnome-calendar gnome-weather gnome-contacts
-  gnome-connections gnome-snapshot gnome-font-viewer simple-scan gnome-backgrounds
+  gnome-connections gnome-snapshot gnome-font-viewer simple-scan
 )
 
 pkg_installed() {
@@ -310,6 +316,160 @@ else
   else
     disable_ssh_fail2ban
   fi
+
+  # Desktop UX defaults (dock, Dash to Dock, titlebar buttons, app folders).
+  # Live session keeps 00-marvinos-live (Installer + Disks) in the squashfs;
+  # these overrides land only on the Calamares target / new user system-db.
+  chromium_desk="chromium.desktop"
+  if [[ -f "$ROOT/usr/share/applications/org.chromium.Chromium.desktop" ]]; then
+    chromium_desk="org.chromium.Chromium.desktop"
+  elif [[ -f "$ROOT/usr/share/applications/chromium-browser.desktop" ]]; then
+    chromium_desk="chromium-browser.desktop"
+  fi
+
+  # Live slim hook (0940) stamps NoDisplay/Hidden into the squashfs so the
+  # installer grid stays minimal — undo that ONLY for intentional desktop apps.
+  # Never unhide gnome-*-panel.desktop (control-center panels) or junk helpers;
+  # a broad gnome-*/org.gnome.* strip flooded the app grid with About/Wi-Fi/etc.
+  shopt -s nullglob
+  for desk in "$ROOT"/usr/share/applications/*.desktop; do
+    base="$(basename "$desk")"
+    case "$base" in
+      # Keep hidden: panels, helpers, junk, installer-only launchers
+      gnome-*-panel.desktop|*-previewer.desktop|org.gnome.Zenity.desktop|\
+      org.gnome.Shell.desktop|org.gnome.Shell.Extensions.desktop|\
+      org.gnome.RemoteDesktop.Handover.desktop|\
+      org.gnome.OnlineAccounts.OAuth2.desktop|\
+      org.gnome.BrowserConnector.desktop|\
+      display-im7*.desktop|vim.desktop|python3*.desktop|\
+      kdesystemsettings.desktop|ktelnetservice*.desktop|systemsettings.desktop|\
+      calamares*|MarvinOS-Installer*)
+        continue
+        ;;
+      # Allowlist visible apps. marvinos-finish-setup → Settings folder (apps=).
+      org.gnome.Settings.desktop|org.gnome.tweaks.desktop|org.gnome.Extensions.desktop|\
+      com.mattjakeman.ExtensionManager.desktop|org.gnome.Software.desktop|\
+      org.gnome.Terminal.desktop|org.gnome.Terminal.Preferences.desktop|\
+      org.gnome.Tecla.desktop|org.gnome.Nautilus.desktop|\
+      org.gnome.Calculator.desktop|org.gnome.TextEditor.desktop|\
+      org.gnome.Loupe.desktop|org.gnome.Evince.desktop|org.gnome.FileRoller.desktop|\
+      org.gnome.Screenshot.desktop|org.gnome.Characters.desktop|\
+      org.gnome.clocks.desktop|org.gnome.Calendar.desktop|org.gnome.Weather.desktop|\
+      org.gnome.Contacts.desktop|org.gnome.font-viewer.desktop|\
+      org.gnome.Snapshot.desktop|org.gnome.Connections.desktop|\
+      org.gnome.baobab.desktop|org.gnome.DiskUtility.desktop|\
+      org.gnome.Logs.desktop|org.gnome.SystemMonitor.desktop|\
+      gnome-disk-image-mounter.desktop|gnome-disk-image-writer.desktop|\
+      simple-scan.desktop|yelp.desktop|nm-connection-editor.desktop|\
+      im-config.desktop|system-config-printer.desktop|\
+      chromium*.desktop|org.chromium.*.desktop|\
+      com.marvinos.*.desktop|mpv.desktop|nvidia-settings.desktop|\
+      marvinos-finish-setup.desktop)
+        sed -i '/^NoDisplay=/d;/^Hidden=/d' "$desk" 2>/dev/null || true
+        ;;
+    esac
+  done
+  # Re-assert NoDisplay on panels / junk (defense if live slim left duplicates).
+  for desk in "$ROOT"/usr/share/applications/gnome-*-panel.desktop \
+              "$ROOT"/usr/share/applications/*-previewer.desktop \
+              "$ROOT"/usr/share/applications/org.gnome.Zenity.desktop \
+              "$ROOT"/usr/share/applications/org.gnome.Shell.desktop \
+              "$ROOT"/usr/share/applications/org.gnome.Shell.Extensions.desktop \
+              "$ROOT"/usr/share/applications/org.gnome.RemoteDesktop.Handover.desktop \
+              "$ROOT"/usr/share/applications/org.gnome.OnlineAccounts.OAuth2.desktop \
+              "$ROOT"/usr/share/applications/org.gnome.BrowserConnector.desktop \
+              "$ROOT"/usr/share/applications/display-im7*.desktop \
+              "$ROOT"/usr/share/applications/vim.desktop \
+              "$ROOT"/usr/share/applications/python3*.desktop \
+              "$ROOT"/usr/share/applications/kdesystemsettings.desktop \
+              "$ROOT"/usr/share/applications/ktelnetservice*.desktop \
+              "$ROOT"/usr/share/applications/systemsettings.desktop; do
+    [[ -f "$desk" ]] || continue
+    if ! grep -q '^NoDisplay=true' "$desk" 2>/dev/null; then
+      printf '\nNoDisplay=true\n' >>"$desk" 2>/dev/null || true
+    fi
+  done
+  shopt -u nullglob
+
+  if ! pkg_installed gnome-shell-extension-dashtodock; then
+    soft_apt_update
+    DEBIAN_FRONTEND=noninteractive in_target apt-get install -y --no-install-recommends \
+      gnome-shell-extension-dashtodock \
+      || log "dash-to-dock install skipped (continuing)"
+  fi
+  if ! pkg_installed chromium && ! pkg_installed chromium-browser; then
+    soft_apt_update
+    DEBIAN_FRONTEND=noninteractive in_target apt-get install -y --no-install-recommends chromium \
+      || log "chromium install skipped (continuing)"
+  fi
+
+  # Strip Debian Chromium homepage / bookmark bar links on the installed system.
+  mkdir -p "$ROOT/etc/chromium/policies/managed" "$ROOT/usr/share/marvinos"
+  if [[ -f /etc/chromium/policies/managed/marvinos.json ]]; then
+    cp -f /etc/chromium/policies/managed/marvinos.json \
+      "$ROOT/etc/chromium/policies/managed/marvinos.json" 2>/dev/null || true
+  fi
+  if [[ -f /etc/chromium/master_preferences ]]; then
+    cp -f /etc/chromium/master_preferences "$ROOT/etc/chromium/master_preferences" 2>/dev/null || true
+  fi
+  if [[ -f /usr/share/marvinos/chromium-initial-bookmarks.html ]]; then
+    cp -f /usr/share/marvinos/chromium-initial-bookmarks.html \
+      "$ROOT/usr/share/marvinos/chromium-initial-bookmarks.html" 2>/dev/null || true
+  fi
+  # Neutralize packaged Debian bookmarks if still present
+  if [[ -f "$ROOT/usr/share/chromium/initial_bookmarks.html" ]]; then
+    cat >"$ROOT/usr/share/chromium/initial_bookmarks.html" <<'EOF'
+<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
+<TITLE>Bookmarks</TITLE>
+<H1>Bookmarks</H1>
+<DL><p>
+</DL><p>
+EOF
+  fi
+
+  mkdir -p "$ROOT/etc/dconf/db/local.d" "$ROOT/etc/dconf/profile"
+  if [[ ! -f "$ROOT/etc/dconf/profile/user" ]]; then
+    printf 'user-db:user\nsystem-db:local\n' >"$ROOT/etc/dconf/profile/user"
+  fi
+  # Favorites order: Chromium → Files → MarvinOS Files → MarvinOS Chat
+  cat >"$ROOT/etc/dconf/db/local.d/00-marvinos-desktop" <<EOF
+[org/gnome/shell]
+disable-user-extensions=false
+enabled-extensions=['dash-to-dock@micxgx.gmail.com']
+favorite-apps=['${chromium_desk}', 'org.gnome.Nautilus.desktop', 'com.marvinos.Files.desktop', 'com.marvinos.Chat.desktop']
+
+[org/gnome/desktop/background]
+picture-uri='file:///usr/share/backgrounds/marvinos/marvinos-default.png'
+picture-uri-dark='file:///usr/share/backgrounds/marvinos/marvinos-default.png'
+picture-options='zoom'
+
+[org/gnome/desktop/wm/preferences]
+button-layout='appmenu:minimize,maximize,close'
+
+[org/gnome/desktop/app-folders]
+folder-children=['Accessories', 'Utilities', 'Settings']
+
+[org/gnome/desktop/app-folders/folders/Accessories]
+name='Accessories'
+translate=true
+apps=['org.gnome.Calculator.desktop', 'org.gnome.TextEditor.desktop', 'org.gnome.Loupe.desktop', 'org.gnome.Evince.desktop', 'org.gnome.FileRoller.desktop', 'org.gnome.Screenshot.desktop', 'org.gnome.Characters.desktop', 'org.gnome.clocks.desktop', 'org.gnome.Calendar.desktop', 'org.gnome.Weather.desktop', 'org.gnome.Contacts.desktop', 'org.gnome.font-viewer.desktop', 'simple-scan.desktop', 'org.gnome.Snapshot.desktop', 'org.gnome.Connections.desktop', 'yelp.desktop']
+
+[org/gnome/desktop/app-folders/folders/Utilities]
+name='Utilities'
+translate=true
+apps=['org.gnome.DiskUtility.desktop', 'org.gnome.baobab.desktop', 'org.gnome.Logs.desktop', 'org.gnome.SystemMonitor.desktop', 'gnome-disk-image-mounter.desktop', 'gnome-disk-image-writer.desktop', 'org.gnome.Terminal.desktop', 'org.gnome.Terminal.Preferences.desktop', 'nm-connection-editor.desktop']
+
+[org/gnome/desktop/app-folders/folders/Settings]
+name='Settings'
+translate=true
+apps=['org.gnome.Settings.desktop', 'org.gnome.tweaks.desktop', 'org.gnome.Extensions.desktop', 'com.mattjakeman.ExtensionManager.desktop', 'org.gnome.Software.desktop', 'org.gnome.Tecla.desktop', 'system-config-printer.desktop', 'im-config.desktop', 'nvidia-settings.desktop', 'marvinos-finish-setup.desktop']
+EOF
+  # Drop live-only favorites / empty-folders file so it cannot override.
+  rm -f "$ROOT/etc/dconf/db/local.d/00-marvinos-live" 2>/dev/null || true
+  rm -f "$ROOT/etc/dconf/db/local.d/00-marvinos-favorites" 2>/dev/null || true
+  in_target dconf update 2>/dev/null || log "dconf update skipped"
+  log "desktop dconf: dock=${chromium_desk}+Nautilus+MarvinOS Files/Chat; dash-to-dock; min/max buttons; Accessories+Utilities+Settings folders"
 fi
 
 # Defense: if SSH is enabled, fail2ban must be too.

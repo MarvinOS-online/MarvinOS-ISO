@@ -4,6 +4,10 @@
 #   MARVINOS_EXTRAS_IDS=${gs[packagechooser_packagechooserq]}
 # Never fail the Calamares install over apt/network quirks.
 # Headless / SSH / desktop GNOME set: marvinos-apply-install-profile (runs earlier).
+#
+# Always-on (desktop): non-free firmware, Flatpak+Flathub, Snap + gnome-software
+# plugins. Extras checkboxes for those were removed (license already covers
+# firmware; software stacks must work after install).
 set +e
 unset LD_PRELOAD
 
@@ -98,10 +102,27 @@ soft_apt_update() {
   fi
 }
 
+ensure_pkgs() {
+  local -a want=("$@")
+  local -a miss=()
+  local p
+  for p in "${want[@]}"; do
+    in_target dpkg-query -W -f='${Status}\n' "$p" 2>/dev/null | grep -q 'install ok installed' || miss+=("$p")
+  done
+  if ((${#miss[@]})); then
+    log "ensuring missing: ${miss[*]}"
+    soft_apt_update
+    DEBIAN_FRONTEND=noninteractive in_target apt-get install -y --no-install-recommends "${miss[@]}" \
+      || log "apt install had errors (continuing — packages may already be present)"
+  else
+    log "all ${#want[@]} packages already installed"
+  fi
+}
+
 HEADLESS=0
 if is_headless; then
   HEADLESS=1
-  log "headless profile — ignoring flathub/snap/gnome-accessories"
+  log "headless profile — skipping Flatpak/Snap/gnome-accessories (firmware still applied)"
 fi
 
 ACCESSORIES_PKGS=(
@@ -109,95 +130,73 @@ ACCESSORIES_PKGS=(
   gnome-connections gnome-snapshot gnome-font-viewer simple-scan gnome-backgrounds
 )
 
-# --- apt packages (many already in squashfs via marvinos-firmware.list) ---
-pkgs=()
-if has_id nonfree-firmware; then
-  pkgs+=(
-    firmware-linux-nonfree firmware-misc-nonfree firmware-amd-graphics
-    firmware-atheros firmware-iwlwifi firmware-realtek firmware-mediatek
-    firmware-brcm80211 firmware-intel-graphics firmware-intel-sound
-    firmware-sof-signed amd64-microcode intel-microcode
-  )
-fi
-if ((HEADLESS == 0)); then
-  if has_id flathub; then
-    pkgs+=(
-      flatpak xdg-desktop-portal xdg-desktop-portal-gnome
-      xdg-desktop-portal-gtk gnome-software gnome-software-plugin-flatpak
-    )
-  fi
-  if has_id snap; then
-    pkgs+=(snapd gnome-software gnome-software-plugin-snap)
-  fi
-  if has_id gnome-accessories; then
-    pkgs+=("${ACCESSORIES_PKGS[@]}")
-  fi
-fi
+# --- Always: non-free firmware + microcode (agreed on License; no Extras ask) ---
+FIRMWARE_PKGS=(
+  firmware-linux-nonfree firmware-misc-nonfree firmware-amd-graphics
+  firmware-atheros firmware-iwlwifi firmware-realtek firmware-mediatek
+  firmware-brcm80211 firmware-intel-graphics firmware-intel-sound
+  firmware-sof-signed amd64-microcode intel-microcode
+)
+ensure_pkgs "${FIRMWARE_PKGS[@]}"
 
-if ((${#pkgs[@]})); then
-  miss_pkgs=()
-  for p in "${pkgs[@]}"; do
-    in_target dpkg-query -W -f='${Status}\n' "$p" 2>/dev/null | grep -q 'install ok installed' || miss_pkgs+=("$p")
-  done
-  if ((${#miss_pkgs[@]})); then
-    log "ensuring missing: ${miss_pkgs[*]}"
-    soft_apt_update
-    DEBIAN_FRONTEND=noninteractive in_target apt-get install -y --no-install-recommends "${miss_pkgs[@]}" \
-      || log "apt install had errors (continuing — packages may already be present)"
-  else
-    log "all ${#pkgs[@]} extras packages already installed"
+# Ensure contrib/non-free-firmware in apt sources for later upgrades.
+shopt -s nullglob
+for f in "$ROOT/etc/apt/sources.list" "$ROOT/etc/apt/sources.list.d"/*.list; do
+  [[ -f "$f" ]] || continue
+  if grep -qE '^[[:space:]]*deb ' "$f"; then
+    sed -i -E 's/^(deb[^#]*\s)(main)([[:space:]]|$)/\1main contrib non-free-firmware\3/g' "$f" 2>/dev/null || true
   fi
-fi
-
-# Always ensure microcode on the target (security baseline), even if Extras skipped.
-miss_ucode=()
-for p in intel-microcode amd64-microcode; do
-  in_target dpkg-query -W -f='${Status}\n' "$p" 2>/dev/null | grep -q 'install ok installed' || miss_ucode+=("$p")
 done
-if ((${#miss_ucode[@]})); then
-  soft_apt_update
-  DEBIAN_FRONTEND=noninteractive in_target apt-get install -y --no-install-recommends "${miss_ucode[@]}" \
-    || log "microcode install skipped/failed (continuing)"
-fi
+shopt -u nullglob
 
-if has_id nonfree-firmware; then
-  shopt -s nullglob
-  for f in "$ROOT/etc/apt/sources.list" "$ROOT/etc/apt/sources.list.d"/*.list; do
-    [[ -f "$f" ]] || continue
-    if grep -qE '^[[:space:]]*deb ' "$f"; then
-      sed -i -E 's/^(deb[^#]*\s)(main)([[:space:]]|$)/\1main contrib non-free-firmware\3/g' "$f" 2>/dev/null || true
-    fi
-  done
-  shopt -u nullglob
-fi
+# --- Desktop always: Flatpak + Flathub + Snap + gnome-software plugins --------
+if ((HEADLESS == 0)); then
+  ensure_pkgs \
+    flatpak xdg-desktop-portal xdg-desktop-portal-gnome xdg-desktop-portal-gtk \
+    gnome-software gnome-software-plugin-flatpak gnome-software-plugin-deb \
+    snapd gnome-software-plugin-snap
 
-# --- Flathub (local .flatpakrepo; do not require network for remote-add) ---
-if ((HEADLESS == 0)) && has_id flathub; then
   mkdir -p "$ROOT/etc/flatpak/remotes.d" "$ROOT/usr/share/marvinos"
-  cat >"$ROOT/etc/flatpak/remotes.d/flathub.flatpakrepo" <<'EOF'
+  # Prefer the ISO-shipped Flathub .flatpakrepo (includes GPG); fall back to a stub.
+  if [[ -f /usr/share/marvinos/flathub.flatpakrepo ]]; then
+    cp -f /usr/share/marvinos/flathub.flatpakrepo \
+      "$ROOT/etc/flatpak/remotes.d/flathub.flatpakrepo" 2>/dev/null || true
+    cp -f /usr/share/marvinos/flathub.flatpakrepo \
+      "$ROOT/usr/share/marvinos/flathub.flatpakrepo" 2>/dev/null || true
+  elif [[ -f /etc/flatpak/remotes.d/flathub.flatpakrepo ]]; then
+    cp -f /etc/flatpak/remotes.d/flathub.flatpakrepo \
+      "$ROOT/etc/flatpak/remotes.d/flathub.flatpakrepo" 2>/dev/null || true
+    cp -f /etc/flatpak/remotes.d/flathub.flatpakrepo \
+      "$ROOT/usr/share/marvinos/flathub.flatpakrepo" 2>/dev/null || true
+  else
+    cat >"$ROOT/etc/flatpak/remotes.d/flathub.flatpakrepo" <<'EOF'
 [Flatpak Repo]
 Title=Flathub
 Url=https://dl.flathub.org/repo/
 Homepage=https://flathub.org/
 Comment=Central repository of Flatpak applications
 EOF
-  cp -f "$ROOT/etc/flatpak/remotes.d/flathub.flatpakrepo" \
-    "$ROOT/usr/share/marvinos/flathub.flatpakrepo" 2>/dev/null || true
-  # Prefer local file path so remote-add does not need HTTPS at install time.
+    cp -f "$ROOT/etc/flatpak/remotes.d/flathub.flatpakrepo" \
+      "$ROOT/usr/share/marvinos/flathub.flatpakrepo" 2>/dev/null || true
+  fi
+  # Offline Calamares: remote-add usually fails here. Plant files + enable the
+  # first-boot oneshot so Flathub appears in GNOME Software after network is up.
   if in_target test -x /usr/bin/flatpak; then
     in_target flatpak remote-add --if-not-exists --system flathub \
       /usr/share/marvinos/flathub.flatpakrepo 2>/dev/null \
       || in_target flatpak remote-add --if-not-exists --system flathub \
         /etc/flatpak/remotes.d/flathub.flatpakrepo 2>/dev/null \
-      || log "flatpak remote-add skipped (offline OK; repo file is planted)"
+      || log "flatpak remote-add skipped (offline OK; marvinos-enable-flathub will retry)"
   fi
-fi
+  in_target systemctl enable marvinos-enable-flathub.service 2>/dev/null \
+    || log "marvinos-enable-flathub enable skipped"
 
-# --- Snap (enable only; store/seed refresh is online-only and must not fail install) ---
-if ((HEADLESS == 0)) && has_id snap; then
   in_target systemctl enable snapd.socket 2>/dev/null \
     || in_target systemctl enable snapd 2>/dev/null \
     || log "snapd enable skipped"
+
+  # Full Graphical Desktop always includes GNOME Accessories (no Extras checkbox).
+  ensure_pkgs "${ACCESSORIES_PKGS[@]}"
 fi
 
 # --- Passwordless sudo ------------------------------------------------------

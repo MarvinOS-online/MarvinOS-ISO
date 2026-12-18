@@ -25,6 +25,20 @@ run_calamares() {
   "$@"
 }
 
+# Maximize the Calamares / MarvinOS installer window once it appears.
+maximize_calamares_loop() {
+  command -v wmctrl >/dev/null 2>&1 || return 0
+  local i title
+  for i in $(seq 1 60); do
+    sleep 0.5
+    while IFS= read -r title; do
+      [[ -z "$title" ]] && continue
+      wmctrl -r "$title" -b add,maximized_vert,maximized_horz 2>/dev/null || true
+      return 0
+    done < <(wmctrl -l 2>/dev/null | awk 'BEGIN{IGNORECASE=1} /calamares|marvinos installer|marvinos/ { $1=$2=$3=""; sub(/^ +/,""); print }')
+  done
+}
+
 # LUKS EncryptWidget show-password (Qt6). Disabled at start of exec via
 # shellprocess@disable-showpw so it cannot abort install jobs.
 env_args=(
@@ -38,6 +52,9 @@ if [[ -f "$SHOWPW_SO" ]]; then
   env_args+=("LD_PRELOAD=${SHOWPW_SO}${LD_PRELOAD:+:$LD_PRELOAD}")
 fi
 
+maximize_calamares_loop &
+MAX_PID=$!
+
 ec=0
 if [[ "$(id -u)" -eq 0 ]]; then
   run_calamares /usr/bin/env "${env_args[@]}" "${CALAMARES_BIN}" || ec=$?
@@ -50,6 +67,9 @@ else
     "${CALAMARES_BIN}" || ec=$?
   xhost -si:localuser:root 2>/dev/null || true
 fi
+
+kill "${MAX_PID}" 2>/dev/null || true
+wait "${MAX_PID}" 2>/dev/null || true
 
 # Always try to persist the session log (live + target /boot) for failed installs.
 if [[ -x /usr/sbin/marvinos-save-session-log ]]; then

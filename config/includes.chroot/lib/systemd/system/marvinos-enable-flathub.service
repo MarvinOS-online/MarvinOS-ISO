@@ -1,0 +1,18 @@
+[Unit]
+Description=MarvinOS — ensure Flathub remote for GNOME Software / Flatpak
+Documentation=man:flatpak-remote-add(1)
+# Need network to fetch Flathub metadata the first time remote-add runs.
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=!/var/lib/marvinos/skip-flathub
+# Headless has no GNOME Software; still fine to register the remote.
+ConditionPathExists=!/var/lib/marvinos/headless
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/marvinos-enable-flathub
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

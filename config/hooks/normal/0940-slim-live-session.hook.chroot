@@ -91,4 +91,57 @@ if [ -f /etc/xdg/autostart/marvinos-installer.desktop ]; then
   chmod 0644 /etc/xdg/autostart/marvinos-installer.desktop
 fi
 
+# Chromium: remove Debian.org homepage / bookmarks (package may overwrite includes).
+if [ -d /etc/chromium ]; then
+  mkdir -p /etc/chromium/policies/managed /usr/share/marvinos
+  if [ -f /usr/share/marvinos/chromium-initial-bookmarks.html ]; then
+    :
+  else
+    printf '%s\n' '<!DOCTYPE NETSCAPE-Bookmark-file-1>' '<TITLE>Bookmarks</TITLE>' '<H1>Bookmarks</H1>' '<DL><p>' '</DL><p>' \
+      >/usr/share/marvinos/chromium-initial-bookmarks.html
+  fi
+  if [ ! -f /etc/chromium/policies/managed/marvinos.json ]; then
+    cat >/etc/chromium/policies/managed/marvinos.json <<'EOF'
+{
+  "HomepageLocation": "about:blank",
+  "HomepageIsNewTabPage": true,
+  "NewTabPageLocation": "chrome://new-tab-page",
+  "RestoreOnStartup": 5,
+  "RestoreOnStartupURLs": [],
+  "BookmarkBarEnabled": false,
+  "ImportBookmarks": false,
+  "ShowHomeButton": false
+}
+EOF
+  fi
+  cat >/etc/chromium/master_preferences <<'EOF'
+{
+  "distribution": {
+    "import_bookmarks": false,
+    "import_bookmarks_from_file": "/usr/share/marvinos/chromium-initial-bookmarks.html",
+    "make_chrome_default_for_user": false,
+    "create_all_shortcuts": true,
+    "verbose_logging": false
+  },
+  "browser": {
+    "show_home_button": false,
+    "has_seen_welcome_page": true,
+    "check_default_browser": false
+  },
+  "bookmark_bar": { "show_on_all_tabs": false },
+  "homepage_is_newtabpage": true,
+  "homepage": "about:blank",
+  "session": { "restore_on_startup": 5 },
+  "default_apps": "noinstall",
+  "hide_web_store_icon": true,
+  "signin": { "allowed": false, "allowed_on_next_startup": false }
+}
+EOF
+  if [ -f /usr/share/chromium/initial_bookmarks.html ]; then
+    printf '%s\n' '<!DOCTYPE NETSCAPE-Bookmark-file-1>' '<TITLE>Bookmarks</TITLE>' '<H1>Bookmarks</H1>' '<DL><p>' '</DL><p>' \
+      >/usr/share/chromium/initial_bookmarks.html
+  fi
+  echo "Chromium Debian homepage/bookmarks neutralized"
+fi
+
 echo "Slim session ready (installer + disks; tour disabled)"

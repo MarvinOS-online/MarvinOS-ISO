@@ -4,6 +4,7 @@ cryptsetup
 cryptsetup-initramfs
 btrfs-progs
 zenity
+wmctrl
 keyutils
 gdisk
 dosfstools

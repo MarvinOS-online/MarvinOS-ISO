@@ -1,0 +1,28 @@
+{
+  "distribution": {
+    "import_bookmarks": false,
+    "import_bookmarks_from_file": "/usr/share/marvinos/chromium-initial-bookmarks.html",
+    "make_chrome_default_for_user": false,
+    "create_all_shortcuts": true,
+    "verbose_logging": false
+  },
+  "browser": {
+    "show_home_button": false,
+    "has_seen_welcome_page": true,
+    "check_default_browser": false
+  },
+  "bookmark_bar": {
+    "show_on_all_tabs": false
+  },
+  "homepage_is_newtabpage": true,
+  "homepage": "about:blank",
+  "session": {
+    "restore_on_startup": 5
+  },
+  "default_apps": "noinstall",
+  "hide_web_store_icon": true,
+  "signin": {
+    "allowed": false,
+    "allowed_on_next_startup": false
+  }
+}

@@ -8,7 +8,7 @@ import subprocess
 import time
 
 QMP = "/var/run/qemu-server/100.qmp"
-PW = "Abc12345"
+PW = "M4rvinOS9Test42"
 TAG = "e2e_fu"
 
 

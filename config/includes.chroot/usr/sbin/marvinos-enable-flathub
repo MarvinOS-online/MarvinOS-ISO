@@ -1,0 +1,65 @@
+#!/bin/bash
+# Ensure the system Flathub remote exists so GNOME Software can list Flatpaks.
+# Calamares often runs offline — `flatpak remote-add` during install is a no-op
+# then; this oneshot retries after network is up. Always exit 0.
+set +e
+unset LD_PRELOAD
+
+MARKER=/var/lib/marvinos/flathub-enabled
+LOG=/var/log/marvinos/enable-flathub.log
+REPO_ETC=/etc/flatpak/remotes.d/flathub.flatpakrepo
+REPO_SHARE=/usr/share/marvinos/flathub.flatpakrepo
+
+mkdir -p /var/lib/marvinos /var/log/marvinos /usr/share/marvinos /etc/flatpak/remotes.d
+
+{
+  echo "==== $(date -Is) enable-flathub start"
+} >>"$LOG" 2>/dev/null || true
+
+if [[ -f "$MARKER" ]]; then
+  if command -v flatpak >/dev/null 2>&1 \
+    && flatpak remotes --system 2>/dev/null | grep -qw flathub
+  then
+    echo "already enabled" >>"$LOG" 2>/dev/null || true
+    exit 0
+  fi
+  # Marker without remote — retry
+  rm -f "$MARKER"
+fi
+
+if ! command -v flatpak >/dev/null 2>&1; then
+  echo "flatpak not installed" >>"$LOG" 2>/dev/null || true
+  exit 0
+fi
+
+# Prefer shipped .flatpakrepo (with GPG); fall back to HTTPS URL.
+repo=""
+if [[ -f "$REPO_ETC" ]]; then
+  repo="$REPO_ETC"
+elif [[ -f "$REPO_SHARE" ]]; then
+  repo="$REPO_SHARE"
+fi
+
+ok=0
+if [[ -n "$repo" ]]; then
+  flatpak remote-add --if-not-exists --system flathub "$repo" >>"$LOG" 2>&1 \
+    && ok=1
+fi
+if [[ "$ok" -eq 0 ]]; then
+  flatpak remote-add --if-not-exists --system flathub \
+    https://dl.flathub.org/repo/flathub.flatpakrepo >>"$LOG" 2>&1 \
+    && ok=1
+fi
+
+flatpak remotes --system >>"$LOG" 2>&1 || true
+
+if flatpak remotes --system 2>/dev/null | grep -qw flathub; then
+  touch "$MARKER"
+  # Nudge PackageKit / gnome-software caches (best-effort).
+  systemctl try-reload-or-restart packagekit.service 2>/dev/null || true
+  echo "flathub ok" >>"$LOG" 2>/dev/null || true
+  exit 0
+fi
+
+echo "flathub still missing (offline?) — will retry next boot" >>"$LOG" 2>/dev/null || true
+exit 0

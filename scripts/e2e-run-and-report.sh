@@ -9,6 +9,8 @@ VMID="${E2E_VMID:-100}"
 ISO_NAME="${E2E_ISO_NAME:-MarvinOS-latest.iso}"
 # desktop (default) or headless — drives Extras checkboxes + postinstall ready OCR
 E2E_PROFILE="${E2E_PROFILE:-desktop}"
+# 1 = uncheck Encrypt on Partitions; postinstall fails if unlock splash appears
+E2E_NO_LUKS="${E2E_NO_LUKS:-0}"
 # DHCP can move (.150 → .153 observed); override with E2E_GUEST_HOST or discover.
 GUEST_HOST="${E2E_GUEST_HOST:-10.9.0.153}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
@@ -35,6 +37,7 @@ scp_px() { scp -o BatchMode=yes "$@"; }
   echo "stamp=${STAMP}"
   echo "iso=${ISO_NAME}"
   echo "profile=${E2E_PROFILE}"
+  echo "no_luks=${E2E_NO_LUKS}"
   echo "started=$(date -Is)"
 } | tee -a "${REPORT}" "${LOG}"
 
@@ -166,7 +169,7 @@ done
 
 phase "calamares"
 set +e
-ssh_px "E2E_PROFILE='${E2E_PROFILE}' E2E_SHOT_DIR='${REMOTE_SHOT_DIR}' python3 /tmp/e2e-calamares-full.py" 2>&1 | tee -a "${LOG}"
+ssh_px "E2E_PROFILE='${E2E_PROFILE}' E2E_NO_LUKS='${E2E_NO_LUKS}' E2E_SHOT_DIR='${REMOTE_SHOT_DIR}' python3 /tmp/e2e-calamares-full.py" 2>&1 | tee -a "${LOG}"
 cal_ec=${PIPESTATUS[0]}
 set -e
 if [[ "${cal_ec}" -ne 0 ]]; then
@@ -181,6 +184,13 @@ if [[ "${cal_ec}" -ne 0 ]]; then
   fi
 else
   right "Calamares install + Restart path completed"
+fi
+if [[ "${E2E_NO_LUKS}" == "1" ]]; then
+  if grep -q 'PARTITIONS_NO_LUKS_LEFT\|PARTITIONS_NO_LUKS' "${LOG}"; then
+    right "Partitions: Encrypt unchecked (E2E_NO_LUKS=1)"
+  else
+    wrong "E2E_NO_LUKS set but partitions path did not log NO_LUKS"
+  fi
 fi
 
 # Block guest egress before first-boot setup so plant cannot fall back to network.
@@ -200,9 +210,20 @@ right "post-install reboot kicked (ISO left attached)"
 phase "postinstall-watch"
 set +e
 # Run watch with timeout ~45 min
-ssh_px "E2E_PROFILE='${E2E_PROFILE}' E2E_SHOT_DIR='${REMOTE_SHOT_DIR}' timeout 2700 python3 /tmp/e2e-postinstall-luks-watch.py" 2>&1 | tee -a "${LOG}"
+ssh_px "E2E_PROFILE='${E2E_PROFILE}' E2E_NO_LUKS='${E2E_NO_LUKS}' E2E_SHOT_DIR='${REMOTE_SHOT_DIR}' timeout 2700 python3 /tmp/e2e-postinstall-luks-watch.py" 2>&1 | tee -a "${LOG}"
 post_ec=${PIPESTATUS[0]}
 set -e
+if grep -q 'FALSE_LUKS_SPLASH' "${LOG}"; then
+  die "non-LUKS install showed false LUKS unlock splash"
+fi
+if [[ "${E2E_NO_LUKS}" == "1" ]]; then
+  if grep -q 'LUKS_UNLOCK' "${LOG}"; then
+    die "non-LUKS install still hit LUKS_UNLOCK"
+  fi
+  right "non-LUKS: no unlock splash across postinstall boots"
+elif grep -q 'LUKS_UNLOCK' "${LOG}"; then
+  right "LUKS unlock banner observed (passphrase accepted)"
+fi
 if grep -q 'READY_FOR_USER' "${LOG}"; then
   if [[ "${E2E_PROFILE}" == "headless" ]]; then
     right "headless console ready (three-reboot path)"

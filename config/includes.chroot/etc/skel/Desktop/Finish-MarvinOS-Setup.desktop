@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Finish MarvinOS Setup
-GenericName=MarvinOS AIFS Setup
+Name=MarvinOS Setup
+GenericName=Re-run MarvinOS AIFS Setup
 Exec=marvinos-finish-setup
 Comment=Configure MarvinOS AIFS after install (may install/replace the NVIDIA driver)
 Keywords=marvinos;aifs;setup;nvidia;ollama

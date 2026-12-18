@@ -50,6 +50,9 @@ if command -v unmkinitramfs >/dev/null 2>&1; then
     IR=$(mktemp -d)
     unmkinitramfs "${INITRD}" "${IR}" >/dev/null 2>&1 || true
     ilogo="${IR}/main/usr/share/plymouth/themes/ceratopsian/logo.png"
+    [[ -f "${ilogo}" ]] || ilogo="${IR}/usr/share/plymouth/themes/ceratopsian/logo.png"
+    iscript="${IR}/main/usr/share/plymouth/themes/ceratopsian/ceratopsian.script"
+    [[ -f "${iscript}" ]] || iscript="${IR}/usr/share/plymouth/themes/ceratopsian/ceratopsian.script"
     slogo="${SQ}/usr/share/plymouth/themes/ceratopsian/logo.png"
     if [[ -f "${ilogo}" ]]; then
       if strings "${ilogo}" 2>/dev/null | grep -qiE 'debian[[:space:]]*13'; then
@@ -69,6 +72,11 @@ if command -v unmkinitramfs >/dev/null 2>&1; then
       fi
     else
       echo "WARN no ceratopsian logo.png inside live initrd"
+    fi
+    if [[ -f "${iscript}" ]] && grep -qF 'Please wait. The installer is loading.' "${iscript}"; then
+      echo "PASS initrd ceratopsian.script has installer-loading wait message"
+    else
+      echo "FAIL initrd ceratopsian.script missing installer-loading wait message"; fail=1
     fi
     rm -rf "${IR}"
   else

@@ -1,7 +1,12 @@
 #!/bin/sh
-# Print a clear unlock banner before cryptsetup askpass. On QEMU the graphical
-# framebuffer often freezes on early dmesg so the passphrase prompt is invisible;
-# users (and automation) should still know to type the passphrase + Enter.
+# Print a clear unlock banner before cryptsetup askpass — ONLY on LUKS installs.
+# On QEMU the graphical framebuffer often freezes so the passphrase prompt is
+# invisible; users (and automation) should still know to type it + Enter.
+#
+# Bug: Debian cryptsetup-initramfs always creates /cryptroot/crypttab (often
+# empty) when the package is installed. Checking mere file/dir existence made
+# this banner fire on every non-LUKS boot while cryptsetup itself correctly
+# skipped askpass. Require at least one active crypttab mapping line.
 PREREQ=""
 prereqs() { echo "$PREREQ"; }
 case $1 in
@@ -13,15 +18,35 @@ esac
 
 . /scripts/functions
 
+# Active mapping = non-empty line that is not a comment.
+crypttab_has_mapping() {
+	local f="$1"
+	[ -f "$f" ] || return 1
+	grep -qE '^[^#[:space:]]' "$f" 2>/dev/null
+}
+
+is_luks=0
+# Prefer initrd crypttab content — not file existence (empty scaffolding).
+if crypttab_has_mapping /cryptroot/crypttab; then
+	is_luks=1
+fi
+# Rare: conf.d drop-in with real content
+if [ "$is_luks" -eq 0 ] && crypttab_has_mapping /conf/conf.d/cryptroot; then
+	is_luks=1
+fi
+# Kernel cmdline cryptdevice= / rd.luks= (rare on Debian but cheap to honor)
+if [ "$is_luks" -eq 0 ] && grep -Eqs '(^|[[:space:]])(cryptdevice|rd\.luks|luks\.uuid)=' /proc/cmdline 2>/dev/null; then
+	is_luks=1
+fi
+
+if [ "$is_luks" -eq 0 ]; then
+	exit 0
+fi
+
 msg() {
 	echo "$1" >/dev/console 2>/dev/null || true
 	echo "$1" >&2 || true
 }
-
-# Only speak up when this install is LUKS-rooted (crypttab/cryptroot present).
-if [ -e /cryptroot/crypttab ] || [ -e /conf/conf.d/cryptroot ] || grep -qs 'root=UUID=' /proc/cmdline; then
-	:
-fi
 
 msg ""
 msg "=============================================="

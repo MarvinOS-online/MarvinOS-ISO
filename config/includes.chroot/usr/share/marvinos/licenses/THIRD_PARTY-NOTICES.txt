@@ -1,0 +1,14 @@
+MarvinOS offline bundle — third-party notices
+=============================================
+See individual files in this directory:
+  AGPLv3.txt              — MarvinOS-authored software
+  AS-IS.txt               — Hardware/software risk notice
+  NVIDIA-Driver-LICENSE.txt
+  NVIDIA-CUDA-Redistributable-EULA.txt
+  OLLAMA-MIT.txt
+  QDRANT-Apache-2.0.txt
+  YuNet-MIT.txt
+  SFace-Apache-2.0.txt
+  CLIP-MIT.txt
+Pip wheels retain their own METADATA/LICENSE inside each .whl.
+Microcode/firmware: Debian /usr/share/doc/<pkg>/copyright on the installed system.

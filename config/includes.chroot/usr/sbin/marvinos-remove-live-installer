@@ -53,10 +53,12 @@ discover_root() {
     echo /target
     return 0
   fi
-  # Installed system / Calamares chroot (dontChroot:false → cwd is target, ROOT=/)
-  if ! grep -qs 'boot=live' /proc/cmdline 2>/dev/null \
-    && [[ ! -d /lib/live/mount ]] && [[ ! -d /run/live ]]; then
-    if [[ -f /etc/debian_version && -d /usr/share/applications ]]; then
+  # Installed system / Calamares targetEnv (ROOT=/). Do NOT refuse solely because
+  # the live host /proc/cmdline still says boot=live — that was skipping the
+  # purge and leaving Install MarvinOS + calamares on disk.
+  if [[ -f /etc/debian_version && -d /usr/share/applications ]]; then
+    # Prefer a real target: no live overlay mounts in *this* root view.
+    if [[ ! -d /lib/live/mount/rootfs ]] && [[ ! -d /run/live/rootfs ]]; then
       echo "/"
       return 0
     fi

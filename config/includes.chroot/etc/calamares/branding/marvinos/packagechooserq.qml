@@ -11,14 +11,31 @@ Item {
     anchors.fill: parent
 
     property bool headlessChecked: false
+    property bool syncingProfile: false
+    // Last encryption state we applied to the wipe checkbox (so Back→Partitions→
+    // Extras re-syncs the *default* when Encrypt changes; user can still override).
+    property bool wipeDefaultApplied: false
+    property bool lastEncryptionForWipe: true
 
+    // Full Desktop (default) vs Headless are mutually exclusive.
+    // Snap / Flatpak / Accessories / Chromium / non-free firmware are always-on
+    // for desktop (no checkboxes).
     readonly property var extras: [
+        {
+            key: "full-desktop",
+            title: qsTr("Full Graphical Desktop Install"),
+            detail: qsTr("Default profile: GNOME desktop, Snap, Flatpak/Flathub, GNOME Accessories, and Chromium. Non-free firmware is always included."),
+            defaultOn: true,
+            desktopOnly: false,
+            profileExclusive: true
+        },
         {
             key: "headless",
             title: qsTr("Headless (no graphical desktop)"),
-            detail: qsTr("Installed system has no Wayland/X/GNOME — console and SSH only. Forces OpenSSH + fail2ban. Live installer stays graphical."),
+            detail: qsTr("Installed system has no Wayland/X/GNOME — console and SSH only. Forces OpenSSH + fail2ban. Live installer stays graphical. Flatpak/Snap GUI stacks and Accessories are skipped."),
             defaultOn: false,
-            desktopOnly: false
+            desktopOnly: false,
+            profileExclusive: true
         },
         {
             key: "ssh",
@@ -28,48 +45,94 @@ Item {
             desktopOnly: false
         },
         {
-            key: "gnome-accessories",
-            title: qsTr("GNOME Accessories"),
-            detail: qsTr("Characters, Clocks, Calendar, Weather, Contacts, Connections, Snapshot, Font Viewer, Simple Scan, Backgrounds. Desktop installs only."),
-            defaultOn: false,
-            desktopOnly: true
-        },
-        {
             key: "luks-wipe",
             title: qsTr("Random-wipe disk before encrypt (SLOW)"),
-            detail: qsTr("Overwrites the disk with random data before LUKS. Very slow — skip for a normal install (encryption still applies on Partitions)."),
+            detail: qsTr("Security Warning: This operation overwrites the disk with random data before encryption. It can take a considerable amount of time, depending on disk capacity and performance. This process is intended to make previously stored data more difficult to recover. It is destructive and irreversible. Ensure that you have selected the correct disk and backed up any data you need before proceeding. Default: on when Encrypt system is selected on Partitions; off when the volume is not encrypted. You can still check or uncheck this box."),
+            // Static fallback only — applyEncryptionWipeDefault() sets the real
+            // default from Partitions (LUKS on → wipe on; plain → wipe off).
             defaultOn: false,
             desktopOnly: false
-        },
-        {
-            key: "nonfree-firmware",
-            title: qsTr("Non-free firmware"),
-            detail: qsTr("Wi-Fi/GPU/sound firmware + microcode. NVIDIA drivers still come from marvinos-setup."),
-            defaultOn: true,
-            desktopOnly: false
-        },
-        {
-            key: "flathub",
-            title: qsTr("Flathub (Flatpak)"),
-            detail: qsTr("Enable Flatpak + Flathub store remote (apps need network later). Ignored when Headless is checked."),
-            defaultOn: true,
-            desktopOnly: true
-        },
-        {
-            key: "snap",
-            title: qsTr("Snap"),
-            detail: qsTr("Enable snapd (Snap Store needs network later). Ignored when Headless is checked."),
-            defaultOn: true,
-            desktopOnly: true
         },
         {
             key: "passwordless-sudo",
             title: qsTr("Passwordless sudo"),
-            detail: qsTr("Allow your user to run sudo without a password (less safe on shared machines)."),
+            detail: qsTr("Security Warning: Passwordless sudo is insecure because it allows commands to run with administrator privileges without requiring a password. This option should only be used for testing and is not recommended for everyday use."),
             defaultOn: false,
             desktopOnly: false
         }
     ]
+
+    function rowByKey(key) {
+        var i
+        for (i = 0; i < listColumn.children.length; i++) {
+            var row = listColumn.children[i]
+            if (row && row.extraKey === key)
+                return row
+        }
+        return null
+    }
+
+    // Encrypt on Partitions → non-empty luksPassphrase and/or partitions with
+    // luksMapperName. Do NOT default-true when GS is empty (that left wipe ON
+    // after a plain install). Extras always follows Partitions in the sequence.
+    function partitionEncryptionEnabled() {
+        try {
+            var pw = Global.value("luksPassphrase")
+            if (pw !== undefined && pw !== null && String(pw).length > 0)
+                return true
+        } catch (e) {
+        }
+        try {
+            var parts = Global.value("partitions")
+            if (parts === undefined || parts === null)
+                return false
+            for (var i = 0; i < parts.length; i++) {
+                var p = parts[i]
+                if (p === undefined || p === null)
+                    continue
+                if (p.luksMapperName !== undefined && p.luksMapperName !== null
+                        && String(p.luksMapperName).length > 0)
+                    return true
+            }
+        } catch (e) {
+        }
+        return false
+    }
+
+    function applyEncryptionWipeDefault(force) {
+        var wipe = root.rowByKey("luks-wipe")
+        if (!wipe)
+            return
+        var enc = root.partitionEncryptionEnabled()
+        if (!force && root.wipeDefaultApplied && enc === root.lastEncryptionForWipe)
+            return
+        if (wipe.checked !== enc)
+            wipe.checked = enc
+        root.lastEncryptionForWipe = enc
+        root.wipeDefaultApplied = true
+        root.syncChoice()
+    }
+
+    function onProfileToggled(key, checked) {
+        if (root.syncingProfile)
+            return
+        root.syncingProfile = true
+        var otherKey = (key === "headless") ? "full-desktop" : "headless"
+        var other = root.rowByKey(otherKey)
+        var self = root.rowByKey(key)
+        if (checked) {
+            if (other && other.checked)
+                other.checked = false
+        } else {
+            // Keep exactly one profile selected
+            if (other && !other.checked) {
+                if (self)
+                    self.checked = true
+            }
+        }
+        root.syncingProfile = false
+        root.syncChoice()
+    }
 
     function syncChoice() {
         var ids = []
@@ -87,7 +150,8 @@ Item {
             if (!row || !row.extraKey)
                 continue
             found += 1
-            if (hl && row.desktopOnly)
+            // full-desktop is UI-only (absence of headless); do not plant the id
+            if (row.extraKey === "full-desktop")
                 continue
             if (row.checked)
                 ids.push(row.extraKey)
@@ -99,9 +163,10 @@ Item {
             return
         if (hl && ids.indexOf("ssh") < 0)
             ids.push("ssh")
-        // GS key packagechooser_packagechooserq — planted to sticky files by
-        // shellprocess@marvinos-plant-extras-ids before the always-run apply jobs.
-        config.packageChoice = ids.join(",")
+        // GS key packagechooser_packagechooserq — MUST stay a non-empty string.
+        // Empty packageChoice removes the key; shellprocess ${gs[…]} then fails
+        // the install with "variables that are not defined".
+        config.packageChoice = ids.length ? ids.join(",") : "full-desktop"
     }
 
     ScrollView {
@@ -122,14 +187,14 @@ Item {
                 wrapMode: Text.WordWrap
                 font.pointSize: 13
                 font.bold: true
-                text: qsTr("Optional extras")
+                text: qsTr("Install profile and extras")
             }
 
             Label {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 font.pointSize: 9.5
-                text: qsTr("Choose install profile and extras. Headless skips GNOME on the installed system. SSH (+ fail2ban) is optional on desktop and always on for headless.")
+                text: qsTr("Choose Full Graphical Desktop (default) or Headless. Desktop always includes GNOME, Snap, Flatpak/Flathub, GNOME Accessories, Chromium, and non-free firmware. SSH is optional on desktop; always on for headless.")
             }
 
             Repeater {
@@ -142,16 +207,14 @@ Item {
 
                     property string extraKey: modelData.key
                     property bool desktopOnly: !!modelData.desktopOnly
+                    property bool profileExclusive: !!modelData.profileExclusive
                     property alias checked: box.checked
-                    property bool dimmed: root.headlessChecked && desktopOnly
-
-                    opacity: dimmed ? 0.45 : 1.0
 
                     Rectangle {
                         anchors.fill: parent
                         radius: 6
-                        color: box.checked && !dimmed ? "#EAF2FB" : "#FFFFFF"
-                        border.color: box.checked && !dimmed ? "#4A90D9" : "#C8C8C8"
+                        color: box.checked ? "#EAF2FB" : "#FFFFFF"
+                        border.color: box.checked ? "#4A90D9" : "#C8C8C8"
                         border.width: 1
                     }
 
@@ -166,9 +229,13 @@ Item {
                         CheckBox {
                             id: box
                             anchors.top: parent.top
-                            enabled: !rowRoot.dimmed
                             checked: modelData.defaultOn
-                            onCheckedChanged: root.syncChoice()
+                            onCheckedChanged: {
+                                if (rowRoot.profileExclusive)
+                                    root.onProfileToggled(rowRoot.extraKey, checked)
+                                else
+                                    root.syncChoice()
+                            }
                         }
 
                         Column {
@@ -194,10 +261,11 @@ Item {
                     MouseArea {
                         anchors.fill: parent
                         acceptedButtons: Qt.LeftButton
-                        enabled: !rowRoot.dimmed
                         onClicked: function(mouse) {
                             if (mouse.x < box.width + 20)
                                 return
+                            if (rowRoot.profileExclusive && box.checked)
+                                return // keep one profile always on
                             box.toggle()
                         }
                     }
@@ -219,17 +287,31 @@ Item {
         running: true
         repeat: true
         onTriggered: {
-            root.syncChoice()
-            // Stop once checkbox rows exist and choice is non-empty
             var n = 0
             for (var i = 0; i < listColumn.children.length; i++) {
                 if (listColumn.children[i] && listColumn.children[i].extraKey)
                     n++
             }
-            if (n >= 5 && config.packageChoice && config.packageChoice.length > 0)
-                stop()
+            // 5 rows: full-desktop, headless, ssh, luks-wipe, passwordless-sudo
+            if (n >= 5) {
+                root.applyEncryptionWipeDefault(false)
+                root.syncChoice()
+                if (config.packageChoice !== undefined)
+                    stop()
+            } else {
+                root.syncChoice()
+            }
         }
     }
 
-    Component.onCompleted: Qt.callLater(syncChoice)
+    // Calamares view hook — re-apply wipe default when entering Extras (e.g. after
+    // Back → change Encrypt on Partitions → Next).
+    function onActivate() {
+        root.applyEncryptionWipeDefault(true)
+    }
+
+    Component.onCompleted: Qt.callLater(function() {
+        root.applyEncryptionWipeDefault(false)
+        root.syncChoice()
+    })
 }

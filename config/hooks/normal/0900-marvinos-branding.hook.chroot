@@ -120,6 +120,10 @@ if [[ -d "${PLY_SRC}" ]]; then
   while IFS= read -r -d '' f; do
     cp -f "${PLY_SRC}/debian.png" "${f}" || true
   done < <(find /usr/share/plymouth/themes -type f \( -name 'debian.png' -o -name 'debian_logo.png' \) -print0 2>/dev/null)
+  # Centered "Please wait. The installer is loading." on the 25% line.
+  if [[ -x "${PLY_SRC}/install-wait-message.sh" ]]; then
+    "${PLY_SRC}/install-wait-message.sh" || true
+  fi
 fi
 
 # Drop unused Calamares Debian branding tree if present (live uses marvinos).
@@ -192,6 +196,37 @@ if [[ -f /etc/gdm3/greeter.dconf-defaults ]]; then
     printf "\n[org/gnome/login-screen]\nlogo='/usr/share/images/vendor-logos/logo-text-version-64.png'\n" \
       >>/etc/gdm3/greeter.dconf-defaults
   fi
+fi
+
+# --- Strip Debian/GNOME stock wallpapers from the Background picker.
+# desktop-base + gnome-backgrounds leave debian-* / adwaita / amber / blobs
+# entries under gnome-background-properties; keep only marvinos.xml.
+if [[ -d /usr/share/gnome-background-properties ]]; then
+  while IFS= read -r -d '' f; do
+    base="$(basename "${f}")"
+    [[ "${base}" == "marvinos.xml" ]] && continue
+    rm -f "${f}" || true
+  done < <(find /usr/share/gnome-background-properties -maxdepth 1 -type f -name '*.xml' -print0 2>/dev/null)
+fi
+# Remove theme wallpaper trees (ceratopsian, emerald, joy, …) but keep logos.
+while IFS= read -r -d '' d; do
+  rm -rf "${d}" || true
+done < <(find /usr/share/desktop-base -type d \( \
+    -name 'wallpaper' -o -name 'wallpapers' -o -name 'backgrounds' \
+  \) -print0 2>/dev/null)
+# gnome-backgrounds package drops files under /usr/share/backgrounds (not marvinos/).
+if [[ -d /usr/share/backgrounds ]]; then
+  while IFS= read -r -d '' f; do
+    case "${f}" in
+      */marvinos/*|*/marvinos) continue ;;
+    esac
+    rm -rf "${f}" || true
+  done < <(find /usr/share/backgrounds -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
+fi
+# Prefer not shipping the stock package at all on future apt installs.
+if command -v apt-get >/dev/null 2>&1 && dpkg-query -W -f='${Status}\n' gnome-backgrounds 2>/dev/null \
+    | grep -q 'install ok installed'; then
+  DEBIAN_FRONTEND=noninteractive apt-get -y purge gnome-backgrounds 2>/dev/null || true
 fi
 
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then

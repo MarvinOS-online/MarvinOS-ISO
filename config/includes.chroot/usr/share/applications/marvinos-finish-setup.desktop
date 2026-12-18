@@ -1,12 +1,13 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Finish MarvinOS Setup
-GenericName=MarvinOS AIFS Setup
+Name=MarvinOS Setup
+GenericName=Re-run MarvinOS AIFS Setup
 Exec=marvinos-finish-setup
-Comment=Configure MarvinOS AIFS after install (may install/replace the NVIDIA driver)
-Keywords=marvinos;aifs;setup;nvidia;ollama
+Comment=Configure or re-run MarvinOS AIFS setup (may install/replace the NVIDIA driver)
+Keywords=marvinos;aifs;setup;nvidia;ollama;rerun
 Icon=marvinos-logo
 Terminal=false
-Categories=System;Settings;
+Categories=Settings;System;
 StartupNotify=true
+# Shown under the GNOME Settings app folder (dconf app-folders), not top-level.

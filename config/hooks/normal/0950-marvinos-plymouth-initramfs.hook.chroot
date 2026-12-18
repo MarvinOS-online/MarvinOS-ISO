@@ -20,6 +20,9 @@ if [[ -d "${PLY_SRC}" ]]; then
   while IFS= read -r -d '' f; do
     cp -f "${PLY_SRC}/debian.png" "${f}" || true
   done < <(find /usr/share/plymouth/themes -type f \( -name 'debian.png' -o -name 'debian_logo.png' \) -print0 2>/dev/null)
+  if [[ -x "${PLY_SRC}/install-wait-message.sh" ]]; then
+    "${PLY_SRC}/install-wait-message.sh"
+  fi
 fi
 if [[ -f /usr/share/pixmaps/marvinos-logo.png ]]; then
   cp -f /usr/share/pixmaps/marvinos-logo.png /usr/share/plymouth/debian-logo.png 2>/dev/null || true
@@ -49,6 +52,10 @@ if [[ -n "${boot_initrd}" && -f "${boot_initrd}" ]] && command -v unmkinitramfs 
   tmp="$(mktemp -d)"
   unmkinitramfs "${boot_initrd}" "${tmp}" || true
   logo="${tmp}/main/usr/share/plymouth/themes/ceratopsian/logo.png"
+  script="${tmp}/main/usr/share/plymouth/themes/ceratopsian/ceratopsian.script"
+  # unmkinitramfs layout varies (main/ vs flat)
+  [[ -f "${logo}" ]] || logo="${tmp}/usr/share/plymouth/themes/ceratopsian/logo.png"
+  [[ -f "${script}" ]] || script="${tmp}/usr/share/plymouth/themes/ceratopsian/ceratopsian.script"
   want="${PLY_SRC}/logo.png"
   if [[ -f "${logo}" && -f "${want}" ]]; then
     got_md5="$(md5sum "${logo}" | awk '{print $1}')"
@@ -63,6 +70,13 @@ if [[ -n "${boot_initrd}" && -f "${boot_initrd}" ]] && command -v unmkinitramfs 
     echo "marvinos: WARNING 0950 — staged ${want} missing; cannot md5-compare" >&2
   else
     echo "marvinos: WARNING 0950 — no ceratopsian logo.png inside initrd" >&2
+  fi
+  if [[ -f "${script}" ]] && grep -qF 'Please wait. The installer is loading.' "${script}"; then
+    echo "marvinos: 0950 initrd ceratopsian.script has installer-loading wait message"
+  else
+    echo "marvinos: ERROR 0950 — initrd ceratopsian.script missing wait message" >&2
+    rm -rf "${tmp}"
+    exit 1
   fi
   rm -rf "${tmp}"
 fi

@@ -13,10 +13,47 @@ from pathlib import Path
 from PIL import Image
 
 QMP = "/var/run/qemu-server/100.qmp"
-PW = "Abc12345"
+# Must pass libpwquality (dictionary + score). Abc12345 fails "too simplistic".
+PW = "M4rvinOS9Test42"
 USER = "Marvin"
 TAG = "e2e_full"
 SHOT_DIR = Path(os.environ.get("E2E_SHOT_DIR", "")) if os.environ.get("E2E_SHOT_DIR") else None
+NO_LUKS = (os.environ.get("E2E_NO_LUKS") or "").strip().lower() in ("1", "true", "yes")
+
+# Calamares branding uses windowExpanding: fullscreen on 1280×800 (no WM title
+# bar — content goes edge-to-edge under the GNOME panel). Focus clicks must hit
+# inert sidebar chrome, not the old windowed title-bar Y≈95.
+FOCUS_XY = (90, 72)  # product logo / top of left sidebar (never toggles settings)
+# Users page (fullscreen 1280×800) — measured live on VM100:
+# Full name ≈Y112–135; Login ≈176–199; Hostname ≈264–287.
+# (520,155) sat *between* Full name and Login and desynced Tab.
+USERS_FULLNAME_XY = (520, 125)
+USERS_LOGIN_XY = (520, 187)
+USERS_HOSTNAME_XY = (520, 275)
+# Password + confirm side-by-side ≈Y368–391. Click + type (no ctrl-a on
+# empty fields — miss + ctrl-a leaves Password blank / Confirm-only filled).
+USERS_PW_XY = (400, 378)
+USERS_PW_CONFIRM_XY = (800, 378)
+# Reuse checkbox ≈(255,443) while root section visible. After Reuse is on,
+# root fields collapse and Validate moves up to ≈(255,514).
+USERS_REUSE_ROOT_XY = (255, 443)
+USERS_VALIDATE_XY = (255, 514)  # click AFTER Reuse (layout shift)
+# Partitions: passphrase/confirm fields sit just above the disk bars (~Y 580–600
+# on 1280×800 fullscreen). Y≤560 is empty white; Y≥620 hits the Current map.
+PART_ENCRYPT_YS = (585, 590, 595, 600)
+PART_PASSPHRASE_X = 480  # left field center (~x333–630)
+PART_CONFIRM_X = 760  # right field center (~x638–900)
+# Extras rows (Full Desktop, Headless, SSH, wipe, passwordless) — OCR tops on
+# 1280×800: Headless≈181, OpenSSH≈235, Random-wipe≈287, Passwordless≈366.
+# Checkbox is left of the title (~x230). Old (500,360)/(322,390) hit Passwordless.
+EXTRAS_HEADLESS_XY = (230, 190)
+EXTRAS_SSH_XY = (230, 242)
+# Wipe is a toggle — click ONCE on the CheckBox. Never multi-click (re-enables → 2TiB hang).
+EXTRAS_WIPE_XY = (230, 295)
+# Footer on fullscreen 1280×800 (measured from shot): Back≈1045, Next≈1135,
+# Cancel≈1230; label baseline ~Y785. (1080,775) was Back — do not use.
+FOOTER_NEXT_XYS = ((1135, 785), (1145, 785), (1125, 788), (1155, 780))
+CANCEL_DIALOG_XY = (560, 470)
 
 
 def save_phase(png: str, name: str, overwrite: bool = False) -> None:
@@ -72,14 +109,36 @@ def key(s, *codes, pause=0.12):
     time.sleep(pause)
 
 
+# QMP qcodes for punctuation — bare "/" "-" etc. are NOT valid qcodes and
+# silently fail, which broke wipe-skip planting (`touch /tmp/...` never typed).
+_TYPE_SPECIAL = {
+    " ": ("spc",),
+    "-": ("minus",),
+    "/": ("slash",),
+    ".": ("dot",),
+    ",": ("comma",),
+    ";": ("semicolon",),
+    "'": ("apostrophe",),
+    '"': ("shift", "apostrophe"),
+    "%": ("shift", "5"),
+    "=": ("equal",),
+    ">": ("shift", "dot"),
+    "_": ("shift", "minus"),
+    ":": ("shift", "semicolon"),
+    "!": ("shift", "1"),
+}
+
+
 def type_text(s, text):
     for ch in text:
-        if ch == " ":
-            key(s, "spc", pause=0.05)
+        if ch in _TYPE_SPECIAL:
+            key(s, *_TYPE_SPECIAL[ch], pause=0.05)
         elif ch.isupper():
             key(s, "shift", ch.lower(), pause=0.05)
-        else:
+        elif ch.isalnum():
             key(s, ch, pause=0.05)
+        else:
+            print(f"TYPE_TEXT_SKIP_CHAR {ch!r}", flush=True)
 
 
 def abs_click(s, x, y, w=1280, h=800):
@@ -130,7 +189,8 @@ def red_count(png):
 
 
 def focus_title(s):
-    abs_click(s, 640, 95)
+    # Fullscreen Calamares has no decorated title bar — click sidebar logo.
+    abs_click(s, FOCUS_XY[0], FOCUS_XY[1])
 
 
 def alt_n(s):
@@ -149,10 +209,12 @@ def plant_extras_sticky(s, profile: str) -> None:
     wiped the key; shellprocess then skipped). Sticky file is the reliable path.
     Live ISO has no qemu-guest-agent — plant via a terminal + typed commands.
     """
+    # Firmware / Flatpak / Snap are always-on (no Extras ids). Sticky only
+    # needs profile + optional SSH for late shellprocess wrappers.
     if profile == "headless":
-        ids = "headless,ssh,nonfree-firmware"
+        ids = "headless,ssh"
     else:
-        ids = "ssh,nonfree-firmware,flathub,snap"
+        ids = "ssh"
     print(f"EXTRAS_STICKY_TYPE ids={ids}", flush=True)
     # Open terminal (GNOME)
     key(s, "ctrl", "alt", "t", pause=1.5)
@@ -161,22 +223,18 @@ def plant_extras_sticky(s, profile: str) -> None:
     key(s, "esc", pause=0.3)
     # Write sticky on the live host AND into every visible calamares-root so
     # late jobs that run with TARGET_ROOT=/ (target chroot) still see ids.
+    # Prefer Alt+F2 run dialog (no sudo) — gnome-terminal + sudo was unreliable.
+    # Wipe job hard-skips when /tmp/marvinos-skip-luks-wipe exists.
+    key(s, "alt", "f2", pause=0.8)
+    time.sleep(0.5)
     type_text(
         s,
-        f"sudo mkdir -p /var/lib/marvinos /tmp; "
-        f"printf '%s' '{ids}' | sudo tee /tmp/marvinos-extras-ids /var/lib/marvinos/packagechooser-ids >/dev/null; "
-        f"for d in /tmp/calamares-root-* /var/tmp/calamares-root-*; do "
-        f"[ -d \"$d/etc\" ] || continue; "
-        f"sudo mkdir -p \"$d/var/lib/marvinos\"; "
-        f"printf '%s' '{ids}' | sudo tee \"$d/var/lib/marvinos/packagechooser-ids\" \"$d/tmp/marvinos-extras-ids\" >/dev/null; "
-        f"done; sync; exit",
+        f"bash -c \"printf '%s' '{ids}' >/tmp/marvinos-extras-ids; "
+        f"printf skip >/tmp/marvinos-luks-wipe.pref; "
+        f"touch /tmp/marvinos-skip-luks-wipe; sync\"",
     )
-    key(s, "ret", pause=1.0)
-    # sudo may ask for live user password (marvin / blank on some live images)
-    time.sleep(0.8)
-    type_text(s, PW)
-    key(s, "ret", pause=1.5)
-    key(s, "ret", pause=0.5)
+    key(s, "ret", pause=1.2)
+    key(s, "esc", pause=0.3)
     # Refocus Calamares
     key(s, "alt", "tab", pause=0.8)
     focus_title(s)
@@ -220,10 +278,39 @@ def accept_license(s, cur_png=""):
             t, png = shot(s, "lic_neste2")
     return t, png
 
+def plant_wipe_skip(s) -> None:
+    """Create /tmp/marvinos-skip-luks-wipe via Alt+F2 (no sudo). Product wipe default stays ON.
+
+    GNOME Run execs argv directly — do NOT use `bash -c touch /path` (that runs
+    `touch` with no operands). Prefer bare `touch` / one quoted `bash -c '…'`.
+    """
+    print("PLANT_WIPE_SKIP", flush=True)
+    key(s, "esc", pause=0.3)
+    # Bare touch — Run dialog can exec it without a shell.
+    key(s, "alt", "f2", pause=0.8)
+    time.sleep(0.4)
+    type_text(s, "touch /tmp/marvinos-skip-luks-wipe")
+    key(s, "ret", pause=0.9)
+    # Sticky ids + pref in one bash -c (quotes required so -c gets the whole script).
+    key(s, "alt", "f2", pause=0.8)
+    time.sleep(0.4)
+    type_text(
+        s,
+        "bash -c 'printf ssh>/tmp/marvinos-extras-ids; printf skip>/tmp/marvinos-luks-wipe.pref; sync'",
+    )
+    key(s, "ret", pause=1.0)
+    key(s, "esc", pause=0.3)
+    focus_title(s)
+    print("PLANT_WIPE_SKIP_DONE", flush=True)
+
+
 def main():
     s = connect()
     key(s, "esc", pause=0.4)
     t, cur_png = shot(s, "start")
+    # Before any Calamares progress — wipe job checks this file first.
+    plant_wipe_skip(s)
+    t, cur_png = shot(s, "start_after_skip")
 
     for round_i in range(40):
         if "type to search" in t or "type tosearch" in t:
@@ -250,13 +337,14 @@ def main():
 
         if "cancel installation" in t or "avbryte" in t:
             key(s, "esc", pause=0.5)
-            abs_click(s, 560, 470)
+            abs_click(s, CANCEL_DIALOG_XY[0], CANCEL_DIALOG_XY[1])
             t, cur_png = shot(s, f"cancel{round_i}")
             continue
 
         if "welcome to the calamares" in t and "license agreement" not in t:
             print("WELCOME", flush=True)
             save_phase(cur_png, "05_calamares_welcome.png")
+            plant_wipe_skip(s)  # again in case first plant raced desktop
             focus_title(s)
             alt_n(s)
             time.sleep(1.2)
@@ -270,6 +358,48 @@ def main():
         ):
             print("SUMMARY", flush=True)
             save_phase(cur_png, "12_calamares_summary.png")
+            # Never let random-wipe run (2TiB hang). Uncheck UI if still listed;
+            # always re-plant skip files so the wipe job no-ops even if GS lags.
+            # Product default: wipe follows Encrypt — non-LUKS Extras must not
+            # plant luks-wipe (that would mean applyEncryptionWipeDefault failed).
+            if NO_LUKS and ("luks-wipe" in t or "random-wipe" in t):
+                print(
+                    "WIPE_DEFAULT_BUG: non-LUKS Summary still lists wipe "
+                    "(Encrypt-off should default wipe off)",
+                    flush=True,
+                )
+                raise SystemExit("wipe default not linked to Encrypt (non-LUKS)")
+            if (not NO_LUKS) and ("luks-wipe" in t or "random-wipe" in t):
+                print("WIPE_DEFAULT_OK_LUKS: Summary lists wipe (Encrypt on)", flush=True)
+                raise SystemExit("wipe default not linked to Encrypt (non-LUKS)")
+            if (not NO_LUKS) and ("luks-wipe" in t or "random-wipe" in t):
+                print("WIPE_DEFAULT_OK_LUKS: Summary lists wipe (Encrypt on)", flush=True)
+            if "luks-wipe" in t or "random-wipe" in t:
+                print("SUMMARY_WIPE_STILL_ON — backing to Extras", flush=True)
+                focus_title(s)
+                key(s, "alt", "b", pause=1.0)
+                time.sleep(1.0)
+                abs_click(s, EXTRAS_WIPE_XY[0], EXTRAS_WIPE_XY[1])
+                time.sleep(0.5)
+                plant_wipe_skip(s)
+                plant_extras_sticky(s, (os.environ.get("E2E_PROFILE") or "desktop").strip().lower())
+                focus_title(s)
+                alt_n(s)
+                time.sleep(1.2)
+                t, cur_png = shot(s, "summary_rewipe")
+                save_phase(cur_png, "12_calamares_summary.png", overwrite=True)
+                if "luks-wipe" in t or "random-wipe" in t:
+                    # UI still shows wipe — proceed anyway; skip file + sticky
+                    # pref=skip make marvinos-luks-prep-wipe a no-op.
+                    print(
+                        "SUMMARY_WIPE_UI_STILL_ON — proceeding with skip plant "
+                        "(wipe job will no-op)",
+                        flush=True,
+                    )
+                    plant_wipe_skip(s)
+            else:
+                # Belt-and-suspenders even when Summary OCR looks clean.
+                plant_wipe_skip(s)
             focus_title(s)
             key(s, "alt", "i", pause=1.0)
             time.sleep(1.0)
@@ -301,6 +431,7 @@ def main():
             "optional extras" in t
             or "install profile and extras" in t
             or ("choose install profile" in t)
+            or ("full graphical desktop" in t)
             or (
                 "headless (no graphical" in t
                 and "this is an overview" not in t
@@ -324,21 +455,28 @@ def main():
                 dismiss_overlays()
 
             if not _EXTRAS_DONE:
-                # Click row label inside the Calamares Extras card (1280x800).
-                # QML MouseArea toggles CheckBox once on click — do NOT send
-                # Space afterwards or it will uncheck the box!
-                # Real UI click → QML syncChoice() → Calamares GlobalStorage →
-                # shellprocess@marvinos-plant-extras-ids-from-gs (no sticky hack).
+                # Rows (top→bottom): Full Desktop, Headless, SSH, Random-wipe
+                # (default ON), Passwordless. QML MouseArea toggles once — no
+                # trailing Space. Random-wipe MUST be unchecked (2TiB hang).
                 if profile == "headless":
-                    abs_click(s, 500, 210)  # Row 1: Headless (auto-enables SSH)
+                    abs_click(s, EXTRAS_HEADLESS_XY[0], EXTRAS_HEADLESS_XY[1])
                     time.sleep(0.5)
                     print("EXTRAS_HEADLESS_CHECKED", flush=True)
                 else:
-                    abs_click(s, 500, 265)  # Row 2: OpenSSH server (+ fail2ban)
+                    abs_click(s, EXTRAS_SSH_XY[0], EXTRAS_SSH_XY[1])
                     time.sleep(0.5)
                     print("EXTRAS_SSH_CHECKED", flush=True)
+                # Wipe default now follows Encrypt: LUKS → on, plain → off.
+                # E2E always skips the slow wipe: click once only when LUKS (default on).
+                if not NO_LUKS:
+                    abs_click(s, EXTRAS_WIPE_XY[0], EXTRAS_WIPE_XY[1])
+                    time.sleep(0.45)
+                    print("EXTRAS_WIPE_CLICKED (LUKS default on → uncheck for e2e)", flush=True)
+                else:
+                    print("EXTRAS_WIPE_LEFT_OFF (non-LUKS default)", flush=True)
                 _, png_after = shot(s, f"ex_checked{round_i}")
                 save_phase(png_after, "11b_calamares_extras_after.png", overwrite=True)
+                plant_extras_sticky(s, profile)
                 _EXTRAS_DONE = True
             else:
                 print("EXTRAS_ALREADY_SET", flush=True)
@@ -373,10 +511,10 @@ def main():
                 time.sleep(1.0)
                 t, cur_png = shot(s, f"ex_force{round_i}")
                 if "optional extras" in t and "overview" not in t:
-                    # Last resort: click Next region (footer right)
-                    abs_click(s, 1180, 760)
-                    time.sleep(0.3)
-                    abs_click(s, 1100, 720)
+                    print("EXTRAS_CLICK_NEXT", flush=True)
+                    for nx, ny in FOOTER_NEXT_XYS:
+                        abs_click(s, nx, ny)
+                        time.sleep(0.35)
                     time.sleep(1.0)
                     t, cur_png = shot(s, f"ex_clicknext{round_i}")
             continue
@@ -417,76 +555,215 @@ def main():
             continue
 
         if any(x in t for x in ("erase disk", "encrypt system", "passphrase", "replace a partition")):
-            print("PARTITIONS", flush=True)
-            # Dismiss any NM dialog overlay first
+            print("PARTITIONS_NO_LUKS" if NO_LUKS else "PARTITIONS", flush=True)
+            # Dismiss any NM dialog / Activities overlay first
             key(s, "esc", pause=0.3)
+            key(s, "esc", pause=0.2)
             focus_title(s)
-            # Encrypt/passphrase row for windowSize 1100×700 (Y≈602).
-            abs_click(s, 330, 602)
-            time.sleep(0.35)
-            abs_click(s, 330, 602)
-            time.sleep(0.35)
-            abs_click(s, 520, 602)
-            key(s, "ctrl", "a")
-            key(s, "backspace")
-            type_text(s, PW)
-            abs_click(s, 780, 602)
-            key(s, "ctrl", "a")
-            key(s, "backspace")
-            type_text(s, PW)
-            time.sleep(0.8)
-            t, part_png = shot(s, f"part{round_i}")
-            save_phase(part_png, "09_calamares_partitions.png", overwrite=True)
-            focus_title(s)
-            alt_n(s)
-            time.sleep(1.5)
-            t, cur_png = shot(s, f"partn{round_i}")
+            if NO_LUKS:
+                # Encrypt checkbox sits on the same row as passphrase (~Y585–600),
+                # left of the label — NOT above (Y≤575 hits swap/btrfs dropdowns).
+                # One click unchecks; Next enables with empty passphrase fields.
+                left = False
+                # OCR: "Encrypt" label ≈(219,586); checkbox is left of the label.
+                for cy in (592, 588, 595, 585, 600):
+                    for cx in (205, 198, 212, 190, 220):
+                        abs_click(s, cx, cy)
+                        time.sleep(0.3)
+                        t_try, part_png = shot(s, f"part_noluks{round_i}_x{cx}_y{cy}")
+                        save_phase(part_png, "09_calamares_partitions.png", overwrite=True)
+                        focus_title(s)
+                        time.sleep(0.25)
+                        alt_n(s)
+                        time.sleep(1.2)
+                        t, cur_png = shot(s, f"partn_noluks{round_i}_x{cx}_y{cy}")
+                        if "cancel installation" in t or "avbryte" in t:
+                            key(s, "esc", pause=0.4)
+                            abs_click(s, CANCEL_DIALOG_XY[0], CANCEL_DIALOG_XY[1])
+                            focus_title(s)
+                            t, cur_png = shot(s, f"partn_noluks{round_i}_cancel")
+                        if any(
+                            needle in t
+                            for needle in (
+                                "what is your name",
+                                "full name",
+                                "login name",
+                                "create a user",
+                            )
+                        ):
+                            print(f"PARTITIONS_NO_LUKS_LEFT x={cx} y={cy}", flush=True)
+                            left = True
+                            break
+                        if any(
+                            needle in t
+                            for needle in ("keyboard model", "test your keyboard")
+                        ) or ("english (" in t and "erase disk" not in t):
+                            print(
+                                f"PARTITIONS_NO_LUKS_BACK_MISHIT x={cx} y={cy}",
+                                flush=True,
+                            )
+                            focus_title(s)
+                            alt_n(s)
+                            time.sleep(1.0)
+                            continue
+                    if left:
+                        break
+                if left:
+                    continue
+                print("PARTITIONS_NO_LUKS_STILL_HERE", flush=True)
+                continue
+            # Encrypt passphrase/confirm — measured ~Y590 on fullscreen 1280×800.
+            for y in PART_ENCRYPT_YS:
+                abs_click(s, 330, y)  # ensure Encrypt checkbox area has focus nearby
+                time.sleep(0.2)
+                abs_click(s, PART_PASSPHRASE_X, y)
+                key(s, "ctrl", "a")
+                key(s, "backspace")
+                type_text(s, PW)
+                abs_click(s, PART_CONFIRM_X, y)
+                key(s, "ctrl", "a")
+                key(s, "backspace")
+                type_text(s, PW)
+                time.sleep(0.5)
+                t_try, part_png = shot(s, f"part{round_i}_y{y}")
+                save_phase(part_png, "09_calamares_partitions.png", overwrite=True)
+                # Leave pw fields via sidebar focus, then Alt+N; if still here, footer Next.
+                focus_title(s)
+                time.sleep(0.35)
+                alt_n(s)
+                time.sleep(1.2)
+                t, cur_png = shot(s, f"partn{round_i}_y{y}")
+                if "cancel installation" in t or "avbryte" in t:
+                    key(s, "esc", pause=0.4)
+                    abs_click(s, CANCEL_DIALOG_XY[0], CANCEL_DIALOG_XY[1])
+                    focus_title(s)
+                    t, cur_png = shot(s, f"partn{round_i}_cancel")
+                # Success = Users (or later). Keyboard = Back mishit — keep trying.
+                if any(
+                    x in t
+                    for x in ("what is your name", "full name", "login name", "create a user")
+                ):
+                    print(f"PARTITIONS_LEFT y={y}", flush=True)
+                    break
+                if any(
+                    x in t
+                    for x in ("keyboard model", "test your keyboard")
+                ) or (
+                    "english (" in t and "erase disk" not in t
+                ):
+                    print(f"PARTITIONS_BACK_MISHIT y={y}", flush=True)
+                    focus_title(s)
+                    alt_n(s)  # Keyboard → Partitions again
+                    time.sleep(1.0)
+                    t, cur_png = shot(s, f"partn{round_i}_reenter")
+                    continue
+                if any(
+                    x in t
+                    for x in ("erase disk", "encrypt system", "replace a partition")
+                ):
+                    print(f"PARTITIONS_RETRY y={y}", flush=True)
+                    # Prefer measured footer Next (not Back≈1045)
+                    focus_title(s)
+                    for nx, ny in FOOTER_NEXT_XYS:
+                        abs_click(s, nx, ny)
+                        time.sleep(0.4)
+                        t, cur_png = shot(s, f"partn{round_i}_next{ny}")
+                        if any(
+                            x in t
+                            for x in (
+                                "what is your name",
+                                "full name",
+                                "login name",
+                                "create a user",
+                            )
+                        ):
+                            print(f"PARTITIONS_LEFT next=({nx},{ny})", flush=True)
+                            break
+                        if any(
+                            x in t
+                            for x in ("keyboard model", "test your keyboard")
+                        ):
+                            print(f"PARTITIONS_BACK_MISHIT next=({nx},{ny})", flush=True)
+                            focus_title(s)
+                            alt_n(s)
+                            time.sleep(1.0)
+                            t, cur_png = shot(s, f"partn{round_i}_reenter2")
+                    else:
+                        continue
+                    break
+                # Left partitions to some other page (Users already handled)
+                print(f"PARTITIONS_LEFT y={y} page_unknown", flush=True)
+                break
+            else:
+                print("PARTITIONS_CLICK_NEXT", flush=True)
+                focus_title(s)
+                for nx, ny in FOOTER_NEXT_XYS:
+                    abs_click(s, nx, ny)
+                    time.sleep(0.35)
+                time.sleep(1.0)
+                t, cur_png = shot(s, f"partn{round_i}_click")
             continue
 
         if any(x in t for x in ("what is your name", "full name", "login name", "create a user", "pick your user")):
             print("USERS", flush=True)
             global _USERS_CHECKBOXES_DONE
-            # Proven keyboard-first sequence: ONE focus click in Full name (520, 190),
-            # then Tab through every control (immune to window Y jitter).
-            abs_click(s, 520, 190)
-            key(s, "ctrl", "a", pause=0.15)
-            key(s, "backspace", pause=0.15)
+            # Fullscreen: one Full-name click, then Tab chain (hostname/pw abs
+            # clicks miss and dump the password into Login as bc12345).
+            abs_click(s, USERS_FULLNAME_XY[0], USERS_FULLNAME_XY[1])
+            time.sleep(0.2)
+            key(s, "ctrl", "a", pause=0.1)
+            key(s, "backspace", pause=0.1)
             type_text(s, USER)
-            time.sleep(0.25)
-            key(s, "tab", pause=0.15)
-            key(s, "ctrl", "a", pause=0.15)
-            key(s, "backspace", pause=0.15)
-            type_text(s, "marvin")
-            time.sleep(0.25)
-            key(s, "tab", pause=0.15)
-            key(s, "ctrl", "a", pause=0.15)
-            key(s, "backspace", pause=0.15)
-            type_text(s, "marvinos")
-            time.sleep(0.25)
-            key(s, "tab", pause=0.15)  # Show passwords
-            key(s, "tab", pause=0.15)  # Password
-            key(s, "ctrl", "a", pause=0.15)
-            key(s, "backspace", pause=0.15)
+            time.sleep(0.2)
+            for val in ("marvin", "marvinos"):
+                key(s, "tab", pause=0.2)
+                key(s, "ctrl", "a", pause=0.1)
+                key(s, "backspace", pause=0.1)
+                type_text(s, val)
+                time.sleep(0.2)
+            key(s, "tab", pause=0.2)  # Show passwords
+            key(s, "tab", pause=0.2)  # Password
             type_text(s, PW)
-            time.sleep(0.25)
-            key(s, "tab", pause=0.15)  # Repeat password
-            key(s, "ctrl", "a", pause=0.15)
-            key(s, "backspace", pause=0.15)
+            time.sleep(0.2)
+            key(s, "tab", pause=0.2)  # Confirm
             type_text(s, PW)
-            time.sleep(0.25)
+            time.sleep(0.3)
             if not _USERS_CHECKBOXES_DONE:
-                key(s, "tab", pause=0.15)  # Reuse user password as root password
-                key(s, "spc", pause=0.4)
-                key(s, "tab", pause=0.15)  # Log in automatically
-                key(s, "tab", pause=0.15)  # Validate password quality
-                key(s, "spc", pause=0.4)
+                # usersq: no Reuse-root checkbox anymore (blank root = disable).
+                # Strong PW above should pass quality; leave Validate checked.
+                # Ensure autologin on (checkbox ≈Y600–640 on 1280×800 fullscreen).
+                for y in (600, 615, 625, 635, 645):
+                    abs_click(s, 255, y)
+                    time.sleep(0.15)
                 _USERS_CHECKBOXES_DONE = True
             _, users_png = shot(s, f"users_filled{round_i}")
             save_phase(users_png, "10_calamares_users.png", overwrite=True)
             focus_title(s)
+            time.sleep(0.3)
             alt_n(s)
             time.sleep(1.5)
             t, cur_png = shot(s, f"users{round_i}")
+            if any(
+                x in t
+                for x in ("what is your name", "full name", "login name", "pick your user")
+            ):
+                print("USERS_FOOTER_NEXT", flush=True)
+                focus_title(s)
+                for nx, ny in FOOTER_NEXT_XYS:
+                    abs_click(s, nx, ny)
+                    time.sleep(0.4)
+                    t, cur_png = shot(s, f"users_next{ny}")
+                    if not any(
+                        x in t
+                        for x in (
+                            "what is your name",
+                            "full name",
+                            "login name",
+                            "pick your user",
+                        )
+                    ):
+                        print(f"USERS_LEFT next=({nx},{ny})", flush=True)
+                        break
             continue
 
         print(f"UNKNOWN round={round_i}", flush=True)
@@ -498,13 +775,13 @@ def main():
         raise SystemExit("could not start install")
 
     # Keep clean slideshow visible for 13a/13b screenshots, then open Toggle Log
-    # (bottom-right of progress bar at 1280x800: x≈1225, y≈730) for 13c.
+    # (fullscreen: "Toggle log" text ≈1120,712 — old 1225,760 missed near Cancel).
     for i in range(900):
         time.sleep(10)
         t, png = shot(s, f"p{i}")
         if i == 2:
             save_phase(png, "13b_calamares_installing_slideshow.png")
-            abs_click(s, 1225, 730)
+            abs_click(s, 1120, 712)
             time.sleep(0.5)
         elif i == 12:
             save_phase(png, "13c_calamares_installing_log.png")

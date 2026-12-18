@@ -136,13 +136,32 @@ def main() -> None:
             print("BUSYBOX_FAIL", flush=True)
             raise SystemExit(5)
 
-        if not grub_done and any(
-            x in text for x in ("marvinos installer", "enter: boot", "fail-safe", "utilities")
-        ):
+        # OCR often mangles the theme footer ("Live, Boot Menu" → "live, boot nae")
+        # and may miss "enter: boot". Match broadly; hotkey 'l' boots the Installer entry.
+        grubish = any(
+            x in text
+            for x in (
+                "marvinos installer",
+                "enter: boot",
+                "fail-safe",
+                "utilities",
+                "boot menu",
+                "live, boot",
+                "live boot",
+                "cmd-line",
+                "cmd line",
+                "gnu grub",
+            )
+        )
+        if not grub_done and grubish:
             if "welcome to the calamares" not in text:
                 save_phase_shot(cur_png, "02_live_grub_menu.png")
                 print("LIVE_GRUB_ENTER", flush=True)
-                key(s, "ret", pause=1.0)
+                # Do NOT edit the GRUB cmdline here. Typing marvinos.skip_luks_wipe
+                # via QMP corrupted the line (spaces mid-token → "can't find command")
+                # and stalled boot. Wipe skip is planted in the live session via
+                # /tmp/marvinos-skip-luks-wipe + sticky pref (e2e-calamares-full).
+                key(s, "ret", pause=1.5)
                 grub_done = True
                 return s
 
@@ -165,8 +184,20 @@ def main() -> None:
         print("BOOT_STUCK_RECOVER", flush=True)
         if "type to search" in text or "type tosearch" in text:
             key(s, "esc", pause=0.5)
-        if any(x in text for x in ("enter: boot", "fail-safe", "gnu grub")):
-            key(s, "ret", pause=1.0)
+        if any(
+            x in text
+            for x in (
+                "enter: boot",
+                "fail-safe",
+                "gnu grub",
+                "boot menu",
+                "live, boot",
+                "live boot",
+                "cmd-line",
+            )
+        ):
+            # Plain Enter only — wipe skip is planted in-session, not via GRUB edit.
+            key(s, "ret", pause=1.5)
         if is_ready(text):
             print("LIVE_READY_ON_STUCK", flush=True)
             Path("/tmp/E2E_LIVE_DESKTOP").write_text(text[:800])

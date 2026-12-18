@@ -158,6 +158,10 @@ echo "SETUP_OK=$(grep -cE 'install-systemd complete|setup OK|third reboot' /var/
 # H — No Debian logos / branding in live paths users see
 echo "VENDOR_ALT=$(readlink -f /etc/alternatives/vendor-logos 2>/dev/null)"
 echo "VENDOR_LOGO_SIZE=$(stat -c %s /usr/share/images/vendor-logos/logo-text-version-64.png 2>/dev/null)"
+echo "GNOME_BG_XMLS=$(find /usr/share/gnome-background-properties -maxdepth 1 -type f -name '*.xml' -printf '%f ' 2>/dev/null)"
+echo "DEBIAN_BG_XMLS=$(find /usr/share/gnome-background-properties -maxdepth 1 -type f -name 'debian-*.xml' -printf '%f ' 2>/dev/null)"
+echo "STOCK_BG_DIRS=$(find /usr/share/backgrounds -mindepth 1 -maxdepth 1 ! -name marvinos -printf '%f ' 2>/dev/null)"
+echo "GNOME_BACKGROUNDS_PKG=$(dpkg-query -W -f='${Status}' gnome-backgrounds 2>/dev/null | tr ' ' _)"
 echo "LOGIN_BG_ALT=$(readlink -f /etc/alternatives/desktop-login-background 2>/dev/null)"
 echo "DESKTOP_BG_ALT=$(readlink -f /etc/alternatives/desktop-background 2>/dev/null)"
 # Strings that must NOT appear in active vendor / login / default wallpaper assets
@@ -427,6 +431,23 @@ else
     && ok "H GDM greeter logo path is vendor-logos" || wrn "H GDM logo path unexpected"
   echo "${OUT}" | grep -qi 'GDM_BG=.*marvinos' && ok "H GDM dconf background MarvinOS" || wrn "H GDM dconf background not clearly MarvinOS"
 fi
+BG_XMLS="$(echo "${OUT}" | sed -n 's/^GNOME_BG_XMLS=//p' | tail -1)"
+echo "${BG_XMLS}" | grep -qw 'marvinos.xml' \
+  && ok "H marvinos.xml present in gnome-background-properties" \
+  || bad "H marvinos.xml missing from gnome-background-properties"
+DEBIAN_BG="$(echo "${OUT}" | sed -n 's/^DEBIAN_BG_XMLS=//p' | tail -1 | tr -d '[:space:]')"
+[[ -z "${DEBIAN_BG}" ]] \
+  && ok "H no debian-*.xml in gnome-background-properties" \
+  || bad "H Debian wallpaper XMLs still listed: ${DEBIAN_BG}"
+# Only marvinos.xml should remain (no adwaita/amber/blobs/etc.).
+OTHER_BG="$(echo "${BG_XMLS}" | tr ' ' '\n' | grep -v '^$' | grep -v '^marvinos\.xml$' | tr '\n' ' ')"
+[[ -z "${OTHER_BG// }" ]] \
+  && ok "H GNOME Background picker lists only MarvinOS" \
+  || bad "H non-MarvinOS wallpaper XMLs remain: ${OTHER_BG}"
+STOCK_BG="$(echo "${OUT}" | sed -n 's/^STOCK_BG_DIRS=//p' | tail -1 | tr -d '[:space:]')"
+[[ -z "${STOCK_BG}" ]] \
+  && ok "H /usr/share/backgrounds has only marvinos/" \
+  || bad "H leftover stock backgrounds under /usr/share/backgrounds: ${STOCK_BG}"
 
 note "SUMMARY pass=${pass} fail=${fail} warn=${warn}"
 [[ "${fail}" -eq 0 ]]

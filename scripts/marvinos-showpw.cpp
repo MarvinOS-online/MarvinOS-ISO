@@ -1,4 +1,5 @@
-/* Qt6 helper: "Show" toggle on Calamares LUKS EncryptWidget passphrase fields.
+/* Qt6 helper: "Show" toggle + confirm mismatch hint on Calamares LUKS
+ * EncryptWidget passphrase fields.
  * Scoped to EncryptWidget only; disabled once /run/marvinos-showpw.disable exists
  * (created at start of Calamares exec) so it cannot interfere with install jobs.
  */
@@ -7,6 +8,7 @@
 #include <QCoreApplication>
 #include <QEvent>
 #include <QFile>
+#include <QLabel>
 #include <QLineEdit>
 #include <QStyle>
 #include <QTimer>
@@ -19,6 +21,7 @@
 #include <cstring>
 #include <string>
 #include <thread>
+#include <vector>
 
 static std::atomic_bool g_started{false};
 static std::atomic_bool g_disabled{false};
@@ -35,14 +38,14 @@ static bool disableRequested()
     return false;
 }
 
-static bool underEncryptWidget(QWidget *w)
+static QWidget *encryptWidgetFor(QWidget *w)
 {
     for (QWidget *p = w; p; p = p->parentWidget()) {
         const char *cn = p->metaObject() ? p->metaObject()->className() : "";
         if (cn && QByteArray(cn).contains("EncryptWidget"))
-            return true;
+            return p;
     }
-    return false;
+    return nullptr;
 }
 
 class RevealButton : public QToolButton
@@ -97,6 +100,145 @@ private:
     QLineEdit *m_edit;
 };
 
+static std::vector<QLineEdit *> passphraseEdits(QWidget *enc)
+{
+    std::vector<QLineEdit *> pw;
+    if (!enc)
+        return pw;
+    for (QLineEdit *e : enc->findChildren<QLineEdit *>()) {
+        if (!e)
+            continue;
+        const auto mode = e->echoMode();
+        if (mode == QLineEdit::Password || mode == QLineEdit::PasswordEchoOnEdit
+            || e->property("_marvinos_showpw").toBool())
+            pw.push_back(e);
+    }
+    return pw;
+}
+
+static void placeMismatchHint(QWidget *enc, QLabel *hint)
+{
+    if (!enc || !hint)
+        return;
+    // Host on the EncryptWidget parent so the banner sits in clear space
+    // above the "Encrypt" row (not painted over the checkbox/fields).
+    QWidget *host = enc->parentWidget() ? enc->parentWidget() : enc;
+    if (hint->parentWidget() != host) {
+        hint->setParent(host);
+    }
+
+    const int maxW = qMax(200, qMin(host->width() - 48, 560));
+    hint->setFixedWidth(maxW);
+    hint->adjustSize();
+    const int h = qMax(hint->sizeHint().height(), 28);
+
+    const QPoint encOrigin = enc->mapTo(host, QPoint(0, 0));
+    int x = (host->width() - maxW) / 2;
+    // Prefer just above EncryptWidget; if that would clip, use ~1/3 down the page.
+    int y = encOrigin.y() - h - 14;
+    if (y < 8 || encOrigin.y() < h + 24)
+        y = qMax(8, host->height() / 3 - h / 2);
+
+    hint->setGeometry(qMax(8, x), y, maxW, h);
+    hint->raise();
+}
+
+static QLabel *mismatchHintFor(QWidget *enc)
+{
+    if (!enc)
+        return nullptr;
+    if (QWidget *host = enc->parentWidget()) {
+        if (auto *h = host->findChild<QLabel *>(QStringLiteral("marvinosLuksMismatch")))
+            return h;
+    }
+    return enc->findChild<QLabel *>(QStringLiteral("marvinosLuksMismatch"));
+}
+
+static void refreshMismatch(QWidget *enc)
+{
+    if (!enc || disableRequested())
+        return;
+    QLabel *hint = mismatchHintFor(enc);
+    if (!hint)
+        return;
+    const auto pw = passphraseEdits(enc);
+    if (pw.size() < 2) {
+        hint->setText(QStringLiteral(
+            "Enter the encryption passphrase twice (passphrase + confirm)."));
+        placeMismatchHint(enc, hint);
+        hint->show();
+        hint->raise();
+        return;
+    }
+    const QString a = pw[0]->text();
+    const QString b = pw[1]->text();
+    if (!a.isEmpty() && !b.isEmpty() && a != b) {
+        hint->setText(QStringLiteral("The encryption passphrases do not match."));
+        placeMismatchHint(enc, hint);
+        hint->show();
+        hint->raise();
+    } else {
+        hint->hide();
+    }
+}
+
+class EncResizeFilter : public QObject
+{
+public:
+    EncResizeFilter(QWidget *enc, QLabel *hint)
+        : QObject(enc)
+        , m_enc(enc)
+        , m_hint(hint)
+    {
+        enc->installEventFilter(this);
+        if (enc->parentWidget())
+            enc->parentWidget()->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject *obj, QEvent *ev) override
+    {
+        Q_UNUSED(obj);
+        if (m_hint
+            && (ev->type() == QEvent::Resize || ev->type() == QEvent::Show
+                || ev->type() == QEvent::Move || ev->type() == QEvent::LayoutRequest)) {
+            placeMismatchHint(m_enc, m_hint);
+        }
+        return QObject::eventFilter(obj, ev);
+    }
+
+private:
+    QWidget *m_enc;
+    QLabel *m_hint;
+};
+
+static void ensureMismatchLabel(QWidget *enc)
+{
+    if (!enc || enc->property("_marvinos_luks_hint").toBool())
+        return;
+    enc->setProperty("_marvinos_luks_hint", true);
+
+    QWidget *host = enc->parentWidget() ? enc->parentWidget() : enc;
+    auto *hint = new QLabel(host);
+    hint->setObjectName(QStringLiteral("marvinosLuksMismatch"));
+    hint->setStyleSheet(QStringLiteral(
+        "QLabel#marvinosLuksMismatch {"
+        "  color: #8B1A1A;"
+        "  background-color: #FFF3F3;"
+        "  border: 1px solid #C44;"
+        "  border-radius: 4px;"
+        "  padding: 8px 12px;"
+        "  font-size: 13px;"
+        "  font-weight: 600;"
+        "}"));
+    hint->setWordWrap(true);
+    hint->setAlignment(Qt::AlignCenter);
+    hint->setText(QStringLiteral("The encryption passphrases do not match."));
+    hint->hide();
+    placeMismatchHint(enc, hint);
+    new EncResizeFilter(enc, hint);
+}
+
 static void enhance(QLineEdit *edit)
 {
     if (disableRequested())
@@ -106,14 +248,38 @@ static void enhance(QLineEdit *edit)
     if (edit->echoMode() != QLineEdit::Password
         && edit->echoMode() != QLineEdit::PasswordEchoOnEdit)
         return;
-    if (!underEncryptWidget(edit))
+    QWidget *enc = encryptWidgetFor(edit);
+    if (!enc)
         return;
+
+    // Label passphrase fields clearly so confirm is obvious.
+    if (edit->placeholderText().isEmpty()) {
+        const auto edits = passphraseEdits(enc);
+        int idx = 0;
+        for (QLineEdit *e : edits) {
+            if (e == edit)
+                break;
+            ++idx;
+        }
+        // Current edit is not yet tagged; count existing tagged + this one.
+        if (edits.empty() || (edits.size() == 1 && edits[0] == edit) || idx == 0)
+            edit->setPlaceholderText(QStringLiteral("Encryption passphrase"));
+        else
+            edit->setPlaceholderText(QStringLiteral("Confirm encryption passphrase"));
+    }
+
     edit->setProperty("_marvinos_showpw", true);
     auto *btn = new RevealButton(edit);
     edit->installEventFilter(btn);
     btn->show();
     btn->raise();
     btn->reposition();
+
+    ensureMismatchLabel(enc);
+    QObject::connect(edit, &QLineEdit::textChanged, enc, [enc](const QString &) {
+        refreshMismatch(enc);
+    });
+    refreshMismatch(enc);
 }
 
 class AppFilter : public QObject
@@ -197,7 +363,7 @@ __attribute__((constructor)) static void marvinos_showpw_init()
     if (!g_started.compare_exchange_strong(expected, true))
         return;
     if (auto *f = std::fopen("/tmp/marvinos-showpw.log", "a")) {
-        std::fputs("marvinos-showpw: qt6 ctor (stripped LD_PRELOAD)\n", f);
+        std::fputs("marvinos-showpw: qt6 ctor (stripped LD_PRELOAD; luks mismatch)\n", f);
         std::fclose(f);
     }
 
