@@ -16,13 +16,13 @@ Finish install and first-boot setup on every machine first:
   `/var/lib/marvinos/setup-completed` exists.
 - On a desktop, log in, then open Terminal.
 
-![Thin desktop login](screenshots/fleet-20261219/vm101_gdm_login.png)
+![Thin desktop login](screenshots/fleet-20261219/thin_gdm_login.png)
 
-![Thin desktop after login](screenshots/fleet-20261219/vm101_desktop.png)
+![Thin desktop after login](screenshots/fleet-20261219/thin_desktop.png)
 
 A headless machine has a console login instead of GNOME:
 
-![Headless console login](screenshots/fleet-20261219/vm102_console_login.png)
+![Headless console login](screenshots/fleet-20261219/headless_console_login.png)
 
 Confirm the role on each machine:
 
@@ -81,7 +81,7 @@ sudo marvinos-peer fleet invite --name thin --role thin --host <thick-lan-ip> --
 The command prints a one-time code, the provider certificate fingerprint, and
 the exact join line to run on the other machine.
 
-![Fleet invite on the thick host](screenshots/fleet-20261219/vm100_fleet_invite.png)
+![Fleet invite on the thick host](screenshots/fleet-20261219/thick_fleet_invite.png)
 
 Copy that join line. You will need:
 
@@ -118,15 +118,15 @@ machine you are on.
 
 Thick host:
 
-![Fleet status on the thick host](screenshots/fleet-20261219/vm100_fleet_status.png)
+![Fleet status on the thick host](screenshots/fleet-20261219/thick_fleet_status.png)
 
 Thin desktop:
 
-![Fleet status on the thin desktop](screenshots/fleet-20261219/vm101_fleet_status.png)
+![Fleet status on the thin desktop](screenshots/fleet-20261219/thin_fleet_status.png)
 
 Headless thin host:
 
-![Fleet status on the headless host](screenshots/fleet-20261219/vm102_fleet_status.png)
+![Fleet status on the headless host](screenshots/fleet-20261219/headless_fleet_status.png)
 
 ## 5. Search files on the other machines
 
@@ -138,12 +138,12 @@ header says **Index idle**.
 3. Set the scope menu to **All fleet hosts**.
 4. Click **Search**.
 
-![Files search scope menu](screenshots/fleet-20261219/vm101_files_scope.png)
+![Files search scope menu](screenshots/fleet-20261219/thin_files_scope.png)
 
 A hit from another machine is labeled with that host name, for example
 `[thick-host]`.
 
-![Fleet search hit from the thick host](screenshots/fleet-20261219/vm101_files_fleet_search.png)
+![Fleet search hit from the thick host](screenshots/fleet-20261219/thin_files_fleet_search.png)
 
 **Open on host** opens the file on the machine that owns it.
 

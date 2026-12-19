@@ -136,13 +136,13 @@ boot, and LUKS partitions. Click **Install**, then confirm.
 When the page says **Installation complete**, leave the install media inserted
 and reboot.
 
-![Installation complete](screenshots/install-20261219/vm100/14_calamares_finished.png)
+![Installation complete](screenshots/install-20261219/gpu/14_calamares_finished.png)
 
 ## 10. First boot: unlock, then wait
 
 Every boot asks for the disk passphrase.
 
-![Disk unlock prompt](screenshots/install-20261219/vm100/16_luks_unlock_boot1.png)
+![Disk unlock prompt](screenshots/install-20261219/gpu/16_luks_unlock_boot1.png)
 
 Do not expect a login screen yet. Setup runs across reboots:
 
@@ -150,7 +150,7 @@ Do not expect a login screen yet. Setup runs across reboots:
 2. **Second reboot** finishes the MarvinOS stack and models.
 3. **Third reboot** shows the login screen.
 
-![First reboot driver setup](screenshots/install-20261219/vm100/17_first_reboot_setup_nvidia.png)
+![First reboot driver setup](screenshots/install-20261219/gpu/17_first_reboot_setup_nvidia.png)
 
 A machine with no NVIDIA GPU usually skips the driver install and still
 reboots until setup is complete.
@@ -172,11 +172,11 @@ Write that down, then press Enter to reboot. On the blue MokManager screen:
 4. Type `MarvinOS` and press Enter
 5. Reboot
 
-![MokManager menu](screenshots/install-20261219/vm100/18_mok_manager_menu.png)
+![MokManager menu](screenshots/install-20261219/gpu/18_mok_manager_menu.png)
 
-![MokManager password entry](screenshots/install-20261219/vm100/18_mok_password_prompt.png)
+![MokManager password entry](screenshots/install-20261219/gpu/18_mok_password_prompt.png)
 
-![MokManager ready to reboot](screenshots/install-20261219/vm100/18_mok_enrolled_reboot.png)
+![MokManager ready to reboot](screenshots/install-20261219/gpu/18_mok_enrolled_reboot.png)
 
 The password is case-sensitive. A machine without Secure Boot does not show
 this screen. If Secure Boot is on and this screen never appears, the NVIDIA
@@ -188,13 +188,13 @@ After the last reboot, unlock the disk again and log in with the user name
 and password from the Users page. On GNOME, click your user tile if the
 password box is not already showing.
 
-![GNOME login after setup](screenshots/fleet-20261219/vm100_gdm_login.png)
+![GNOME login after setup](screenshots/fleet-20261219/thick_gdm_login.png)
 
-![Desktop after first login](screenshots/fleet-20261219/vm100_desktop.png)
+![Desktop after first login](screenshots/fleet-20261219/thick_desktop.png)
 
 A headless install shows a text console instead of GNOME:
 
-![Headless console login](screenshots/fleet-20261219/vm102_console_login.png)
+![Headless console login](screenshots/fleet-20261219/headless_console_login.png)
 
 Remove the install USB or DVD only after login is available and setup has
 finished.
