@@ -13,7 +13,7 @@ E2E_PROFILE="${E2E_PROFILE:-desktop}"
 E2E_NO_LUKS="${E2E_NO_LUKS:-0}"
 # DHCP can move (.150 → .153 observed); override with E2E_GUEST_HOST or discover.
 GUEST_HOST="${E2E_GUEST_HOST:-10.9.0.153}"
-STAMP="$(date +%Y%m%d-%H%M%S)"
+STAMP="$(date +%Y%m%d-%H%M%S)-vm${VMID}"
 OUT_DIR="${ROOT}/out"
 REPORT="${OUT_DIR}/e2e-report-${E2E_PROFILE}-${STAMP}.txt"
 LOG="${OUT_DIR}/e2e-run-${E2E_PROFILE}-${STAMP}.log"
@@ -35,17 +35,20 @@ scp_px() { scp -o BatchMode=yes "$@"; }
 {
   echo "MarvinOS e2e run-and-report"
   echo "stamp=${STAMP}"
+  echo "vmid=${VMID}"
   echo "iso=${ISO_NAME}"
   echo "profile=${E2E_PROFILE}"
   echo "no_luks=${E2E_NO_LUKS}"
   echo "started=$(date -Is)"
 } | tee -a "${REPORT}" "${LOG}"
 
+# Per-VM script dir so parallel e2e on two VMIDs do not kill each other.
+E2E_REMOTE_DIR="/tmp/e2e-vm${VMID}"
+
 cleanup_remote() {
-  # Avoid `pkill -f e2e-...` — it matches this ssh command line and kills the session.
-  ssh_px 'for p in /tmp/e2e-calamares-full.py /tmp/e2e-postinstall-luks-watch.py /tmp/e2e-ensure-english.py /tmp/e2e-kick-reboot.py; do
-    pgrep -f "python3 $p" >/dev/null 2>&1 && pkill -f "python3 $p" || true
-  done; true'
+  # Only kill python jobs for this VMID's script dir (parallel-safe).
+  # Use [p]ython3 so pkill does not match its own argv (ssh exit 255).
+  ssh_px "pkill -f '[p]ython3 ${E2E_REMOTE_DIR}/' 2>/dev/null || true" || true
 }
 
 die() {
@@ -86,11 +89,14 @@ trap 'cleanup_remote' EXIT
 
 phase "prepare"
 cleanup_remote
-ssh_px "marvinos-host-release-vm100-disk; qm set ${VMID} -ide2 local:iso/${ISO_NAME},media=cdrom"
+if [[ "${VMID}" == "100" ]]; then
+  ssh_px "marvinos-host-release-vm100-disk || true"
+fi
+ssh_px "qm set ${VMID} -ide2 local:iso/${ISO_NAME},media=cdrom"
 # Boot script needs QMP — start VM if stopped (do not change hardware).
 ssh_px "qm status ${VMID} | grep -q running || qm start ${VMID}"
-ssh_px "qm config ${VMID} | egrep 'ide2|boot:'" | tee -a "${LOG}"
-right "ISO ${ISO_NAME} attached on ide2; host disk maps released"
+ssh_px "qm config ${VMID} | egrep 'ide2|boot:|cores:|memory:|scsi0:|hostpci|name:'" | tee -a "${LOG}"
+right "ISO ${ISO_NAME} attached on ide2 (VM ${VMID})"
 
 # Offline e2e: drop guest *egress* after Calamares (during live install NM dialogs
 # spam if blocked early). Host→guest SSH still works. Unblocked before verify.
@@ -112,6 +118,7 @@ block_guest_net() {
 trap 'cleanup_remote; restore_guest_net' EXIT
 
 phase "sync-scripts"
+ssh_px "mkdir -p '${E2E_REMOTE_DIR}'"
 scp_px \
   "${ROOT}/scripts/e2e_qmp_poller.py" \
   "${ROOT}/scripts/e2e-reinstall-boot-dvd.py" \
@@ -119,15 +126,15 @@ scp_px \
   "${ROOT}/scripts/e2e-calamares-full.py" \
   "${ROOT}/scripts/e2e-kick-reboot.py" \
   "${ROOT}/scripts/e2e-postinstall-luks-watch.py" \
-  "${PROXMOX}:/tmp/"
-right "e2e scripts synced to Proxmox /tmp"
+  "${PROXMOX}:${E2E_REMOTE_DIR}/"
+right "e2e scripts synced to Proxmox ${E2E_REMOTE_DIR}"
 
 boot_and_english() {
   local attempt="$1"
   phase "boot-dvd-attempt-${attempt}"
   ssh_px "rm -rf '${REMOTE_SHOT_DIR}' && mkdir -p '${REMOTE_SHOT_DIR}'" || true
   set +e
-  ssh_px "E2E_SHOT_DIR='${REMOTE_SHOT_DIR}' python3 /tmp/e2e-reinstall-boot-dvd.py" 2>&1 | tee -a "${LOG}"
+  ssh_px "E2E_VMID='${VMID}' E2E_SHOT_DIR='${REMOTE_SHOT_DIR}' python3 ${E2E_REMOTE_DIR}/e2e-reinstall-boot-dvd.py" 2>&1 | tee -a "${LOG}"
   local boot_ec=${PIPESTATUS[0]}
   set -e
   [[ "${boot_ec}" -eq 0 ]] || return "${boot_ec}"
@@ -135,7 +142,7 @@ boot_and_english() {
 
   phase "ensure-english-attempt-${attempt}"
   set +e
-  ssh_px "python3 /tmp/e2e-ensure-english.py" 2>&1 | tee -a "${LOG}"
+  ssh_px "E2E_VMID='${VMID}' python3 ${E2E_REMOTE_DIR}/e2e-ensure-english.py" 2>&1 | tee -a "${LOG}"
   local lang_ec=${PIPESTATUS[0]}
   set -e
   if [[ "${lang_ec}" -eq 0 ]]; then
@@ -169,7 +176,7 @@ done
 
 phase "calamares"
 set +e
-ssh_px "E2E_PROFILE='${E2E_PROFILE}' E2E_NO_LUKS='${E2E_NO_LUKS}' E2E_SHOT_DIR='${REMOTE_SHOT_DIR}' python3 /tmp/e2e-calamares-full.py" 2>&1 | tee -a "${LOG}"
+ssh_px "E2E_VMID='${VMID}' E2E_PROFILE='${E2E_PROFILE}' E2E_NO_LUKS='${E2E_NO_LUKS}' E2E_SHOT_DIR='${REMOTE_SHOT_DIR}' python3 ${E2E_REMOTE_DIR}/e2e-calamares-full.py" 2>&1 | tee -a "${LOG}"
 cal_ec=${PIPESTATUS[0]}
 set -e
 if [[ "${cal_ec}" -ne 0 ]]; then
@@ -203,14 +210,14 @@ fi
 # If still on finished page, kick reboot (does not eject media)
 phase "kick-reboot"
 set +e
-ssh_px "python3 /tmp/e2e-kick-reboot.py" 2>&1 | tee -a "${LOG}"
+ssh_px "E2E_VMID='${VMID}' python3 ${E2E_REMOTE_DIR}/e2e-kick-reboot.py" 2>&1 | tee -a "${LOG}"
 set -e
 right "post-install reboot kicked (ISO left attached)"
 
 phase "postinstall-watch"
 set +e
 # Run watch with timeout ~45 min
-ssh_px "E2E_PROFILE='${E2E_PROFILE}' E2E_NO_LUKS='${E2E_NO_LUKS}' E2E_SHOT_DIR='${REMOTE_SHOT_DIR}' timeout 2700 python3 /tmp/e2e-postinstall-luks-watch.py" 2>&1 | tee -a "${LOG}"
+ssh_px "E2E_VMID='${VMID}' E2E_PROFILE='${E2E_PROFILE}' E2E_NO_LUKS='${E2E_NO_LUKS}' E2E_SHOT_DIR='${REMOTE_SHOT_DIR}' timeout 2700 python3 ${E2E_REMOTE_DIR}/e2e-postinstall-luks-watch.py" 2>&1 | tee -a "${LOG}"
 post_ec=${PIPESTATUS[0]}
 set -e
 if grep -q 'FALSE_LUKS_SPLASH' "${LOG}"; then
@@ -244,12 +251,21 @@ if [[ -n "${GUEST_MAC}" ]]; then
   ssh_px "qm config ${VMID}" | grep -q 'link_down=1' && \
     ssh_px "qm set ${VMID} -net0 virtio=${GUEST_MAC},bridge=vmbr0,tag=40" || true
 fi
-# Prefer live DHCP address for this MAC (default .153 drifts)
+# Prefer live DHCP address for this MAC (default .153 drifts).
+# Idle GDM guests often miss ARP until a ping sweep fills neigh.
 if [[ -n "${GUEST_MAC}" ]]; then
-  discovered="$(ssh_px "ip -4 neigh show | awk -v m=\"${GUEST_MAC,,}\" 'tolower(\$5)==m && \$NF ~ /REACHABLE|STALE|DELAY|PROBE/ {print \$1; exit}'" || true)"
+  discovered=""
+  # DHCP can take a bit after the offline egress block is lifted.
+  for _try in 1 2 3 4 5 6; do
+    discovered="$(ssh_px "mac='${GUEST_MAC,,}'; ip=\$(ip -4 neigh show | awk -v m=\"\$mac\" 'tolower(\$5)==m && \$NF ~ /REACHABLE|STALE|DELAY|PROBE/ {print \$1; exit}'); if [ -z \"\$ip\" ]; then for i in \$(seq 1 254); do ping -c1 -W1 10.9.0.\$i >/dev/null 2>&1 & done; wait; sleep 1; ip=\$(ip -4 neigh show | awk -v m=\"\$mac\" 'tolower(\$5)==m && \$NF ~ /REACHABLE|STALE|DELAY|PROBE/ {print \$1; exit}'); fi; printf '%s' \"\$ip\"" || true)"
+    [[ -n "${discovered}" ]] && break
+    sleep 5
+  done
   if [[ -n "${discovered}" ]]; then
     GUEST_HOST="${discovered}"
     right "discovered guest IP ${GUEST_HOST} via MAC ${GUEST_MAC}"
+  else
+    wrong "could not discover guest IP for MAC ${GUEST_MAC}"
   fi
 fi
 VERIFY_OUT="${OUT_DIR}/e2e-verify-${STAMP}.txt"

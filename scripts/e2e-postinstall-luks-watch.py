@@ -11,8 +11,10 @@ import subprocess
 import time
 from pathlib import Path
 
-QMP = "/var/run/qemu-server/100.qmp"
+_E2E_VMID = (os.environ.get("E2E_VMID") or "100").strip()
+QMP = os.environ.get("E2E_QMP") or f"/var/run/qemu-server/{_E2E_VMID}.qmp"
 PW = "M4rvinOS9Test42"
+MOK_PW = "MarvinOS"
 TAG = "e2e_post"
 PROFILE = (os.environ.get("E2E_PROFILE") or "desktop").strip().lower()
 SHOT_DIR = Path(os.environ.get("E2E_SHOT_DIR", "")) if os.environ.get("E2E_SHOT_DIR") else None
@@ -113,6 +115,143 @@ def unlock(s):
     key(s, "ret", pause=1.0)
 
 
+def ppm_blue_ratio(ppm_path: str) -> float:
+    """MokManager is a mostly-blue text screen; sample the QMP PPM."""
+    try:
+        with open(ppm_path, "rb") as f:
+            magic = f.readline()
+            if not magic.startswith(b"P6"):
+                return 0.0
+            line = f.readline()
+            while line.startswith(b"#") or not line.strip():
+                line = f.readline()
+            parts = line.split()
+            while len(parts) < 2:
+                parts += f.readline().split()
+            width, height = int(parts[0]), int(parts[1])
+            maxline = f.readline()
+            while maxline.startswith(b"#") or not maxline.strip():
+                maxline = f.readline()
+            data = f.read()
+        if width <= 0 or height <= 0 or len(data) < width * height * 3:
+            return 0.0
+        step = max(1, (width * height) // 4000)
+        blue = 0
+        total = 0
+        pix = width * height
+        for i in range(0, pix, step):
+            off = i * 3
+            r, g, b = data[off], data[off + 1], data[off + 2]
+            total += 1
+            if b > 80 and b > r + 20 and b > g + 10:
+                blue += 1
+        return blue / total if total else 0.0
+    except Exception:
+        return 0.0
+
+
+def is_mok_password_hold(t: str) -> bool:
+    """Pre-reboot splash/dialog that shows the enroll password. Not MokManager."""
+    return any(
+        x in t
+        for x in (
+            "mokmanager password",
+            "mok password",
+            "keep showing password",
+            "click reboot",
+            "confirm reboot",
+            "will not reboot until",
+            "type reboot and press enter",
+            "press enter to reboot",
+            "write that password down",
+            "marvinos secure boot",
+        )
+    )
+
+
+def is_mok_text(t: str) -> bool:
+    if is_mok_password_hold(t):
+        return False
+    return any(
+        x in t
+        for x in (
+            "mok management",
+            "perform mok",
+            "enroll mok",
+            "enroll the key",
+            "shim uefi",
+            "mokmanager",
+            "press any key to perform",
+            "the following keys",
+        )
+    )
+
+
+def confirm_mok_reboot(s, t: str) -> None:
+    """MOK password is on screen; confirm Reboot so the guest can continue."""
+    print("MOK_REBOOT_CONFIRM", flush=True)
+    if "type reboot" in t or "confirm reboot:" in t:
+        type_text(s, "reboot")
+        key(s, "ret", pause=1.0)
+        return
+    # Cleared MOK text screen, or the older Reboot button: Enter continues.
+    key(s, "ret", pause=1.0)
+
+
+def enroll_mok(s) -> bool:
+    """Walk Shim MokManager: any key → Enroll MOK → Continue → Yes → password → Reboot.
+
+    The first menu defaults to Continue boot. Never press Enter until the
+    highlight has been moved, and never treat a blank blue frame as success.
+    """
+    print("MOK_ENROLL_START", flush=True)
+    # One key opens the menu. Extra Enters select Continue boot and drop the key.
+    key(s, "ret", pause=0.8)
+    deadline = time.time() + 90
+    stage = "menu"
+    while time.time() < deadline:
+        t, png = shot(s, "mok")
+        save_phase(png, "18_mok_manager.png", overwrite=True)
+        tl = t
+        if "press any key" in tl or "booting in" in tl:
+            print("MOK_ANY_KEY", flush=True)
+            key(s, "ret", pause=0.8)
+            continue
+        if stage == "menu" and "enroll mok" in tl and "continue boot" in tl:
+            print("MOK_MENU_ENROLL", flush=True)
+            key(s, "down", pause=0.35)
+            key(s, "ret", pause=0.8)
+            stage = "view"
+            continue
+        if stage == "view" and ("view key" in tl or "continue" in tl):
+            print("MOK_CONTINUE", flush=True)
+            key(s, "down", pause=0.35)
+            key(s, "ret", pause=0.8)
+            stage = "yes"
+            continue
+        if stage == "yes" and ("enroll the key" in tl or "yes" in tl or "no" in tl):
+            print("MOK_YES", flush=True)
+            # Default highlight is No; Yes is the row below.
+            key(s, "down", pause=0.3)
+            key(s, "ret", pause=0.8)
+            stage = "password"
+            continue
+        if stage == "password" and "password" in tl:
+            print("MOK_PASSWORD", flush=True)
+            type_text(s, MOK_PW)
+            key(s, "ret", pause=1.0)
+            stage = "reboot"
+            continue
+        if stage == "reboot" and "reboot" in tl and "enroll mok" not in tl:
+            print("MOK_REBOOT", flush=True)
+            key(s, "ret", pause=1.5)
+            print("MOK_ENROLL_DONE", flush=True)
+            return True
+        time.sleep(0.6)
+    print("MOK_ENROLL_TIMEOUT", flush=True)
+    return False
+
+
 def is_luks(t: str) -> bool:
     # Require a real unlock prompt. Do NOT match bare "luks-<uuid>" — that also
     # appears in "cryptsetup: luks-…: set up successfully" and caused password spam.
@@ -167,6 +306,9 @@ def is_headless_ready(t: str) -> bool:
 def is_login(t: str) -> bool:
     if "unlock disk" in t or "please unlock" in t:
         return False
+    # "MokManager password: MarvinOS" OCRs with both "password" and "marvin".
+    if is_mok_password_hold(t) or is_mok_text(t):
+        return False
     if PROFILE == "headless":
         return is_headless_ready(t)
     listed = any(
@@ -215,14 +357,64 @@ def main():
     last_fp = ""
     same = 0
     login_stable = 0
+    mok_pending = False
+    mok_done = False
+    mok_pending_since = 0.0
 
-    for i in range(720):  # up to ~60 min at 5s
+    for i in range(2400):  # ~60 min at mixed 1–5s polls
         try:
             t, png = shot(s, f"w{i}")
         except Exception as e:
             print(f"shot_err {e}", flush=True)
             s = reconnect(s)
             continue
+
+        ppm = png.replace(".png", ".ppm") if png else ""
+        blue = ppm_blue_ratio(ppm) if ppm else 0.0
+        plymouthish = (
+            is_setup_splash(t)
+            or "mok password" in t
+            or "marvinos setup" in t
+            or "holding login" in t
+        )
+        # Pre-reboot password prompt: wait-until-click. Confirm Reboot so e2e
+        # can continue; a human still has to click on a real install.
+        if (not mok_done) and is_mok_password_hold(t):
+            save_phase(png, "17_mok_password.png", overwrite=True)
+            mok_pending = True
+            if mok_pending_since <= 0:
+                mok_pending_since = time.time()
+            confirm_mok_reboot(s, t)
+            time.sleep(2)
+            continue
+        # Do not treat the pre-reboot MOK password splash as MokManager.
+        if (not mok_done) and (
+            is_mok_text(t)
+            or (
+                mok_pending
+                and blue > 0.35
+                and not plymouthish
+                and not is_mok_password_hold(t)
+                and not is_luks(t)
+                and not is_login(t)
+            )
+        ):
+            save_phase(png, "18_mok_seen.png", overwrite=True)
+            mok_done = enroll_mok(s)
+            mok_pending = not mok_done
+            login_stable = 0
+            time.sleep(2)
+            continue
+        if is_mok_password_hold(t) or (
+            is_setup_splash(t) and ("mok" in t or "nvidia" in t)
+        ):
+            if not mok_done:
+                mok_pending = True
+                if mok_pending_since <= 0:
+                    mok_pending_since = time.time()
+        # NVIDIA DKMS + MOK password wait-until-click can exceed several minutes.
+        if mok_pending and mok_pending_since and (time.time() - mok_pending_since) > 900:
+            mok_pending = False
 
         fp = t[:120]
         if fp == last_fp:
@@ -338,12 +530,13 @@ def main():
             login_stable = 0
 
         # Stuck on identical non-luks frame > 90s → reconnect
-        if same >= 18:
+        stuck_need = 90 if mok_pending else 18
+        if same >= stuck_need:
             print("STUCK_RECONNECT", flush=True)
             s = reconnect(s)
             same = 0
 
-        time.sleep(5)
+        time.sleep(1.0 if mok_pending else 5)
 
     raise SystemExit("postinstall timeout")
 

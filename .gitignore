@@ -10,6 +10,13 @@ config/includes.chroot/usr/local/share/marvinos/packages/*.deb
 .*.marvinos.json
 *.marvinos.json
 
+# Split ISO parts are about 1.9 GiB each. GitHub rejects git files over 100 MiB.
+# The public split download is the stable GitHub Release assets.
+# Assemble scripts in iso-parts/ stay tracked.
+iso-parts/*.iso.part*
+iso-parts/MD5SUMS
+iso-parts/*.iso
+
 # Offline ISO assets (staged locally; ~17GB — NEVER commit).
 # Contract: umbrella contracts/OFFLINE_LAYOUT.md + AIFS offline-bundle-paths.sh
 # Restage: MARVINOS_OFFLINE_FORCE=1 ./scripts/stage-offline-bundle.sh

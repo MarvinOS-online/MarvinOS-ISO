@@ -1,5 +1,8 @@
 # Vendor documentation (offline)
 
+Public ISO download, torrent, and stable release parts:
+[DOWNLOAD.md](DOWNLOAD.md). Install and fleet guides: [user/](user/).
+
 **Hard rule for agents:** Before changing Calamares config, shellprocess hooks,
 initramfs/LUKS install behavior, or QMP-based VM automation, **read the relevant
 files in this tree first** (and skim related modules). Do not rely on memory of

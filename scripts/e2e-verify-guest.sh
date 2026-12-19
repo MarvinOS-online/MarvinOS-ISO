@@ -63,6 +63,10 @@ echo "FAIL2BAN_ACTIVE=$(systemctl is-active fail2ban 2>/dev/null || systemctl is
 echo "FAIL2BAN_ENABLED=$(systemctl is-enabled fail2ban 2>/dev/null || true)"
 echo "GDM_ENABLED=$(systemctl is-enabled gdm3 2>/dev/null || systemctl is-enabled gdm 2>/dev/null || echo absent)"
 echo "DEFAULT_TARGET=$(systemctl get-default 2>/dev/null)"
+echo "ZRAM_TOOLS_PKG=$(dpkg-query -W -f='${Status}' zram-tools 2>/dev/null | awk '{print $3}')"
+echo "ZRAMSWAP_ENABLED=$(systemctl is-enabled zramswap 2>/dev/null || systemctl is-enabled zramswap.service 2>/dev/null || true)"
+echo "ZRAMSWAP_ACTIVE=$(systemctl is-active zramswap 2>/dev/null || systemctl is-active zramswap.service 2>/dev/null || true)"
+echo "ZRAM_SWAPON=$(swapon --show=NAME,TYPE,SIZE,USED --noheadings 2>/dev/null | awk '/zram/{print $1","$2","$3; found=1} END{if(!found) print "none"}' | head -1)"
 echo "GNOME_SHELL_PKG=$(dpkg-query -W -f='${Status}' gnome-shell 2>/dev/null | awk '{print $3}')"
 echo "GNOME_ACCESSORIES=$(dpkg-query -W -f='${Package} ' gnome-characters gnome-clocks gnome-calendar 2>/dev/null | tr -d '\n')"
 echo "FIRMWARE_NONFREE=$(dpkg-query -W -f='${Status}' firmware-linux-nonfree 2>/dev/null | awk '{print $3}')"
@@ -206,7 +210,9 @@ echo "${OUT}" | grep -q 'NEEDS_SETUP=yes' && bad "A needs-setup still present" |
 echo "${OUT}" | grep -q 'OFFLINE_MARKER=yes' && ok "A offline-bundle-installed present" || bad "A offline-bundle-installed missing"
 
 # B
-echo "${OUT}" | grep -qE 'DEB=[0-9]' && ok "B marvinos-desktop installed" || bad "B marvinos-desktop missing"
+DEB_VER="$(echo "${OUT}" | sed -n 's/^DEB=//p' | tr -d '[:space:]' | tail -1)"
+echo "${OUT}" | grep -qE 'DEB=[0-9]' && ok "B marvinos-desktop installed (${DEB_VER})" || bad "B marvinos-desktop missing"
+[[ "${DEB_VER}" == "2026.12.19.0956" ]] && ok "B marvinos-desktop pin 2026.12.19.0956" || bad "B marvinos-desktop version ${DEB_VER:-unset} != 2026.12.19.0956"
 echo "${OUT}" | grep -q 'AIFS_LIST=yes' && ok "B marvinos-aifs.list enabled" || bad "B marvinos-aifs.list missing/disabled"
 echo "${OUT}" | grep -q 'AIFS_KEY=yes' && ok "B marvinos-aifs.gpg present" || bad "B marvinos-aifs.gpg missing"
 MODE="$(echo "${OUT}" | sed -n 's/^MODE=//p' | tail -1)"
@@ -224,6 +230,14 @@ EXTRAS="$(echo "${OUT}" | sed -n 's/^EXTRAS_IDS=//p' | tr -d '[:space:]' | tail 
 [[ "${PROFILE_RAN}" == "yes" ]] && ok "B apply-install-profile.ran present" || bad "B apply-install-profile never ran (no .ran marker)"
 [[ "${PLANT_RAN}" == "yes" ]] && ok "B plant-extras-ids.ran present" || bad "B plant-extras-ids.ran missing"
 [[ -n "${EXTRAS}" ]] && ok "B packagechooser-ids populated (${EXTRAS})" || bad "B packagechooser-ids empty (Extras GS propagation failed)"
+ZRAM_PKG="$(echo "${OUT}" | sed -n 's/^ZRAM_TOOLS_PKG=//p' | tr -d '[:space:]' | tail -1)"
+ZRAM_EN="$(echo "${OUT}" | sed -n 's/^ZRAMSWAP_ENABLED=//p' | tr -d '[:space:]' | tail -1)"
+ZRAM_ACT="$(echo "${OUT}" | sed -n 's/^ZRAMSWAP_ACTIVE=//p' | tr -d '[:space:]' | tail -1)"
+ZRAM_DEV="$(echo "${OUT}" | sed -n 's/^ZRAM_SWAPON=//p' | tr -d '[:space:]' | tail -1)"
+[[ "${ZRAM_PKG}" == "installed" ]] && ok "B zram-tools installed" || bad "B zram-tools missing (${ZRAM_PKG})"
+echo "${ZRAM_EN}" | grep -qE 'enabled|static' && ok "B zramswap enabled" || bad "B zramswap not enabled (${ZRAM_EN})"
+[[ "${ZRAM_ACT}" == "active" ]] && ok "B zramswap active" || bad "B zramswap not active (${ZRAM_ACT})"
+[[ "${ZRAM_DEV}" != "none" && -n "${ZRAM_DEV}" ]] && ok "B zram device in swapon (${ZRAM_DEV})" || bad "B no zram in swapon (${ZRAM_DEV})"
 EXPECTED_PROFILE="${E2E_EXPECTED_PROFILE:-}"
 if [[ -n "${EXPECTED_PROFILE}" ]]; then
   [[ "${PROFILE}" == "${EXPECTED_PROFILE}" ]] \
@@ -341,12 +355,23 @@ if [[ "${PROFILE}" == "headless" ]]; then
   echo "${OUT}" | grep -q 'FIRMWARE_NONFREE=installed' && ok "B headless non-free firmware installed" || bad "B headless firmware-linux-nonfree missing"
 fi
 
-# C
+# C — full nodes run the local GPU stack; thin offloads qdrant/ollama/whisper.
 echo "${OUT}" | grep -q 'TARGET=active' && ok "C marvinos.target active" || bad "C marvinos.target not active"
-for u in marvinos-file-api marvinos-qdrant marvinos-peer-gateway marvinos-web \
-         marvinos-whisper marvinos-tts ollama; do
-  echo "${OUT}" | grep -q "UNIT_${u}=active" && ok "C ${u} active" || bad "C ${u} not active"
-done
+THIN_MODE=0
+echo "${MODE}" | grep -q thin && THIN_MODE=1
+if [[ "${THIN_MODE}" -eq 1 ]]; then
+  for u in marvinos-file-api marvinos-web marvinos-tts; do
+    echo "${OUT}" | grep -q "UNIT_${u}=active" && ok "C ${u} active (thin)" || bad "C ${u} not active"
+  done
+  for u in marvinos-qdrant marvinos-peer-gateway marvinos-whisper ollama; do
+    echo "${OUT}" | grep -q "UNIT_${u}=inactive" && ok "C ${u} inactive on thin (offload)" || wrn "C ${u} unexpected on thin"
+  done
+else
+  for u in marvinos-file-api marvinos-qdrant marvinos-peer-gateway marvinos-web \
+           marvinos-whisper marvinos-tts ollama; do
+    echo "${OUT}" | grep -q "UNIT_${u}=active" && ok "C ${u} active" || bad "C ${u} not active"
+  done
+fi
 FAILED="$(echo "${OUT}" | sed -n 's/^FAILED_UNITS=//p' | tail -1)"
 if [[ -z "${FAILED}" ]]; then
   ok "C no failed marvinos/ollama units"
@@ -357,27 +382,31 @@ fi
 # D
 HEALTH="$(echo "${OUT}" | sed -n 's/^HEALTH=//p' | tail -1)"
 echo "${HEALTH}" | grep -qi 'status.*ok\|"status":"ok"' && ok "D file-api health ok" || bad "D file-api health bad (${HEALTH:0:120})"
-echo "${OUT}" | grep -q 'qwen2.5:1.5b' && ok "D qwen2.5:1.5b listed" || bad "D qwen2.5:1.5b missing"
-echo "${OUT}" | grep -q 'qwen2.5:7b' && ok "D qwen2.5:7b listed" || bad "D qwen2.5:7b missing"
-echo "${OUT}" | grep -q 'qwen3-vl:4b' && ok "D qwen3-vl:4b listed" || bad "D qwen3-vl:4b missing"
-echo "${OUT}" | grep -q 'qwen3-embedding:0.6b' && ok "D embedding model listed" || bad "D embedding model missing"
-echo "${OUT}" | grep -q 'OLLAMA_LLAMA_SERVER=yes' && ok "D llama-server present" || bad "D llama-server missing (bare ollama bin — embeddings will 500)"
-echo "${OUT}" | grep -q 'MODELS_OWNER=ollama:ollama:755' && ok "D models dir ollama:ollama 755" || wrn "D models ownership unexpected"
-PULL="$(echo "${OUT}" | sed -n 's/^PULL_LINES=//p' | tr -d '[:space:]' | tail -1)"
-SKIP="$(echo "${OUT}" | sed -n 's/^SKIP_LINES=//p' | tr -d '[:space:]' | tail -1)"
-PULL="${PULL:-0}"; SKIP="${SKIP:-0}"
-if [[ "${PULL}" == "0" && "${SKIP}" != "0" ]]; then
-  ok "D no ollama pull; skip lines=${SKIP}"
-elif [[ "${PULL}" == "0" ]]; then
-  wrn "D no ollama pull lines (skip=${SKIP})"
+if [[ "${THIN_MODE}" -eq 1 ]]; then
+  ok "D thin client — local Ollama/Qdrant models not required"
 else
-  bad "D ollama pull occurred (${PULL} lines)"
-fi
-BYTES="$(echo "${OUT}" | sed -n 's/^MODEL_BYTES=//p' | tr -d '[:space:]' | tail -1)"
-if [[ -n "${BYTES}" && "${BYTES}" =~ ^[0-9]+$ && "${BYTES}" -gt 5000000000 ]]; then
-  ok "D models tree size ${BYTES} bytes"
-else
-  wrn "D models tree small or unknown (${BYTES:-unset})"
+  echo "${OUT}" | grep -q 'qwen2.5:1.5b' && ok "D qwen2.5:1.5b listed" || bad "D qwen2.5:1.5b missing"
+  echo "${OUT}" | grep -q 'qwen2.5:7b' && ok "D qwen2.5:7b listed" || bad "D qwen2.5:7b missing"
+  echo "${OUT}" | grep -q 'qwen3-vl:4b' && ok "D qwen3-vl:4b listed" || bad "D qwen3-vl:4b missing"
+  echo "${OUT}" | grep -q 'qwen3-embedding:0.6b' && ok "D embedding model listed" || bad "D embedding model missing"
+  echo "${OUT}" | grep -q 'OLLAMA_LLAMA_SERVER=yes' && ok "D llama-server present" || bad "D llama-server missing (bare ollama bin — embeddings will 500)"
+  echo "${OUT}" | grep -q 'MODELS_OWNER=ollama:ollama:755' && ok "D models dir ollama:ollama 755" || wrn "D models ownership unexpected"
+  PULL="$(echo "${OUT}" | sed -n 's/^PULL_LINES=//p' | tr -d '[:space:]' | tail -1)"
+  SKIP="$(echo "${OUT}" | sed -n 's/^SKIP_LINES=//p' | tr -d '[:space:]' | tail -1)"
+  PULL="${PULL:-0}"; SKIP="${SKIP:-0}"
+  if [[ "${PULL}" == "0" && "${SKIP}" != "0" ]]; then
+    ok "D no ollama pull; skip lines=${SKIP}"
+  elif [[ "${PULL}" == "0" ]]; then
+    wrn "D no ollama pull lines (skip=${SKIP})"
+  else
+    bad "D ollama pull occurred (${PULL} lines)"
+  fi
+  BYTES="$(echo "${OUT}" | sed -n 's/^MODEL_BYTES=//p' | tr -d '[:space:]' | tail -1)"
+  if [[ -n "${BYTES}" && "${BYTES}" =~ ^[0-9]+$ && "${BYTES}" -gt 5000000000 ]]; then
+    ok "D models tree size ${BYTES} bytes"
+  else
+    wrn "D models tree small or unknown (${BYTES:-unset})"
+  fi
 fi
 
 # E
@@ -440,7 +469,9 @@ DEBIAN_BG="$(echo "${OUT}" | sed -n 's/^DEBIAN_BG_XMLS=//p' | tail -1 | tr -d '[
   && ok "H no debian-*.xml in gnome-background-properties" \
   || bad "H Debian wallpaper XMLs still listed: ${DEBIAN_BG}"
 # Only marvinos.xml should remain (no adwaita/amber/blobs/etc.).
-OTHER_BG="$(echo "${BG_XMLS}" | tr ' ' '\n' | grep -v '^$' | grep -v '^marvinos\.xml$' | tr '\n' ' ')"
+# grep exit 1 when nothing remains is success here — keep set -e from aborting.
+OTHER_BG="$(echo "${BG_XMLS}" | tr ' ' '\n' | grep -Ev '^$|^marvinos\.xml$' || true)"
+OTHER_BG="$(printf '%s' "${OTHER_BG}" | tr '\n' ' ')"
 [[ -z "${OTHER_BG// }" ]] \
   && ok "H GNOME Background picker lists only MarvinOS" \
   || bad "H non-MarvinOS wallpaper XMLs remain: ${OTHER_BG}"

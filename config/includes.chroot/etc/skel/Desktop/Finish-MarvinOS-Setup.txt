@@ -10,7 +10,10 @@ Boot / reboot sequence (installed system)
   First reboot   — first boot of the installed system. MarvinOS holds the
                    login screen and installs the NVIDIA/CUDA driver when
                    needed, then reboots again (still before login).
-                   KEEP THE INSTALL DVD/USB INSERTED — do not remove it yet.
+                   If Secure Boot needs a MOK password, the setup log clears
+                   and the screen shows MokManager password: MarvinOS.
+                   Press Enter to reboot. Machines without Secure Boot skip
+                   this screen. KEEP THE INSTALL DVD/USB INSERTED — do not remove it yet.
 
   Second reboot  — continues setup unattended: brings up the AI stack and
                    finishes models (often already planted offline from the
@@ -50,6 +53,7 @@ the previous driver under /var/lib/marvinos/nvidia-driver-backup/. Undo with:
   sudo marvinos-restore-nvidia-driver
 
 Full / provider baseline: ≥12 GiB total NVIDIA VRAM, ≥6 CPU cores recommended.
-Web Console (after setup): https://<this-host>:8443/
+Web Console (after setup): https://<this-host>:8444/
+User guide (indexed for Chat): /home/MarvinOS-<volume-uuid>/MarvinOS-User-Guide.md
 
 More: https://github.com/MarvinOS-online/MarvinOS-AIFS

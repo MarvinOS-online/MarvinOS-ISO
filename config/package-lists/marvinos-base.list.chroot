@@ -6,6 +6,7 @@ user-setup
 sudo
 openssh-server
 fail2ban
+zram-tools
 network-manager
 curl
 wget
@@ -13,3 +14,6 @@ ca-certificates
 initramfs-tools
 busybox
 firmware-linux-free
+kbd
+console-setup
+fbset

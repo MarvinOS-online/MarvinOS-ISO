@@ -27,3 +27,6 @@ dkms
 build-essential
 linux-headers-amd64
 pkg-config
+mokutil
+libgles1
+ocl-icd-libopencl1

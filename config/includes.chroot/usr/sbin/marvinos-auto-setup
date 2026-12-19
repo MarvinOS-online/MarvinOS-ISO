@@ -31,6 +31,10 @@ if ! grep -qs 'boot=live' /proc/cmdline 2>/dev/null; then
   if [[ -x /usr/sbin/marvinos-remove-live-installer ]]; then
     /usr/sbin/marvinos-remove-live-installer >/dev/null 2>&1 || true
   fi
+  # RAG only indexes /home, so the user guide must live in Documents.
+  if [[ -x /usr/sbin/marvinos-plant-user-help ]]; then
+    /usr/sbin/marvinos-plant-user-help >/dev/null 2>&1 || true
+  fi
 fi
 
 # Always try the real console/TTY as well as plymouth. On QEMU/bochs the
@@ -145,6 +149,15 @@ install nouveau /bin/true
 EOF
     log "removed pre-setup nvidia* blacklist stubs from ${f}"
   fi
+  # Calamares leaves nvidia* on the kernel cmdline for first boot. The next
+  # boot must be able to load the installed driver.
+  if [ -f /etc/default/grub ] && grep -q 'modprobe.blacklist=.*nvidia' /etc/default/grub; then
+    sed -i -E 's/modprobe\.blacklist=[^[:space:]'\''"]+/modprobe.blacklist=nouveau/' /etc/default/grub
+    if command -v update-grub >/dev/null 2>&1; then
+      update-grub >/dev/null 2>&1 || true
+    fi
+    log "removed nvidia modules from GRUB modprobe.blacklist"
+  fi
   # Never block the reboot path on update-initramfs (can run for many minutes
   # after a DKMS NVIDIA install). Blacklist file change is enough for the next
   # boot; refresh initramfs in the background best-effort.
@@ -153,13 +166,251 @@ EOF
   fi
 }
 
+secure_boot_enabled() {
+  command -v mokutil >/dev/null 2>&1 || return 1
+  mokutil --sb-state 2>/dev/null | grep -qi 'SecureBoot enabled'
+}
+
+# mokutil --test-key exits 0 when the certificate is NOT enrolled, and exits 1
+# when it is already enrolled. The packaged driver script treated exit 0 as
+# "enrolled", skipped mokutil --import, and then asked for another reboot.
+# Trust the message instead of that exit code.
+mok_key_enrolled() {
+  local cert="${1:-/var/lib/dkms/mok.pub}" out
+  [ -f "${cert}" ] || return 1
+  command -v mokutil >/dev/null 2>&1 || return 1
+  out="$(mokutil --test-key "${cert}" 2>&1 || true)"
+  printf '%s\n' "${out}" | grep -qi 'already enrolled'
+}
+
+mok_enroll_pending() {
+  local pending
+  pending="$(mokutil --list-new 2>/dev/null || true)"
+  [ -n "${pending}" ]
+}
+
+# Queue the DKMS key ourselves when Secure Boot would otherwise reject the
+# NVIDIA modules. Do this before any driver reboot, even if AIFS setup did
+# not write mok-enroll-required.
+ensure_secure_boot_mok() {
+  local cert=/var/lib/dkms/mok.pub pass
+  secure_boot_enabled || return 0
+  has_nvidia_pci || return 0
+  # A live nvidia-smi means the modules already loaded, so the key is usable.
+  # Drop a leftover enroll stamp so the later models reboot does not wait
+  # for MokManager again after the key is already enrolled.
+  if nvidia_ok; then
+    if mok_key_enrolled "${cert}"; then
+      rm -f /var/lib/marvinos/mok-enroll-required
+      log "DKMS MOK is already enrolled"
+    fi
+    return 0
+  fi
+  if [ ! -f "${cert}" ] && command -v dkms >/dev/null 2>&1; then
+    dkms generate_mok >/dev/null 2>&1 || true
+  fi
+  if [ ! -f "${cert}" ]; then
+    log "Secure Boot is enabled but ${cert} is missing — refusing another driver reboot"
+    return 1
+  fi
+  if mok_key_enrolled "${cert}"; then
+    rm -f /var/lib/marvinos/mok-enroll-required
+    log "DKMS MOK is already enrolled"
+    return 0
+  fi
+  mkdir -p /var/lib/marvinos
+  pass="$(mok_password)"
+  printf '%s\n' "${pass}" >/var/lib/marvinos/mok-enroll.pass
+  chmod 644 /var/lib/marvinos/mok-enroll.pass
+  if ! mok_enroll_pending; then
+    if ! printf '%s\n%s\n' "${pass}" "${pass}" | mokutil --import "${cert}" >/dev/null 2>&1; then
+      log "mokutil --import failed — refusing another driver reboot"
+      return 1
+    fi
+    log "queued DKMS MOK for Secure Boot enrollment"
+  else
+    log "DKMS MOK enrollment is already pending"
+  fi
+  printf '%s\n' "${pass}" >/var/lib/marvinos/mok-enroll-required
+  chmod 644 /var/lib/marvinos/mok-enroll-required
+  return 0
+}
+
+# Secure Boot MOK enrollment happens on the next boot, before the OS. The
+# password must stay visible until the user confirms reboot. The enroll
+# password is always MarvinOS.
+mok_password() {
+  local pass="MarvinOS"
+  if [ -s /var/lib/marvinos/mok-enroll.pass ]; then
+    pass="$(tr -d '\n' </var/lib/marvinos/mok-enroll.pass)"
+  fi
+  printf '%s\n' "${pass}"
+}
+
+show_mok_password() {
+  local pass
+  [ -f /var/lib/marvinos/mok-enroll-required ] || return 0
+  pass="$(mok_password)"
+  plymouth_pulse_stop
+  log "Secure Boot MOK enrollment required; password=${pass}"
+}
+
+mok_console_tty() {
+  if [ -r /dev/tty1 ] && [ -w /dev/tty1 ]; then
+    printf '%s\n' /dev/tty1
+  else
+    printf '%s\n' /dev/console
+  fi
+}
+
+# Leave the scrolling setup log and put tty1 into a cleared 80-column text screen.
+mok_prepare_text_screen() {
+  local tty="$1" font
+  touch /run/marvinos-mok-screen
+  console_tail_stop
+  plymouth_pulse_stop
+  systemctl stop display-manager.service gdm.service gdm3.service 2>/dev/null || true
+  if [ -f /run/marvinos-mok-xorg.pid ]; then
+    kill "$(cat /run/marvinos-mok-xorg.pid)" 2>/dev/null || true
+    rm -f /run/marvinos-mok-xorg.pid
+  fi
+  if command -v plymouth >/dev/null 2>&1; then
+    plymouth quit 2>/dev/null || true
+  fi
+  chvt 1 2>/dev/null || true
+  # Plymouth and a dead GPU session can leave the VT in graphics mode.
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "${tty}" <<'PY' 2>/dev/null || true
+import fcntl, os, sys
+KDSETMODE = 0x4B3A
+KD_TEXT = 0x00
+for path in (sys.argv[1], "/dev/tty1", "/dev/tty0", "/dev/console"):
+    try:
+        fd = os.open(path, os.O_RDWR)
+    except OSError:
+        continue
+    try:
+        fcntl.ioctl(fd, KDSETMODE, KD_TEXT)
+    except OSError:
+        pass
+    os.close(fd)
+PY
+  fi
+  # 640x480 with an 8x16 font is 80 columns. Keep going if the mode cannot change.
+  if command -v fbset >/dev/null 2>&1; then
+    fbset -fb /dev/fb0 -g 640 480 640 480 32 >/dev/null 2>&1 \
+      || fbset -g 640 480 640 480 32 >/dev/null 2>&1 \
+      || true
+  fi
+  if command -v setfont >/dev/null 2>&1; then
+    for font in Lat15-VGA16 Uni2-VGA16 Lat15-Fixed16 Uni2-Fixed16; do
+      if setfont -C "${tty}" "${font}" >/dev/null 2>&1 || setfont "${font}" >/dev/null 2>&1; then
+        log "MOK text screen font=${font}"
+        break
+      fi
+    done
+  fi
+  # Driver messages must not scroll the password away while we wait.
+  if [ -w /proc/sys/kernel/printk ]; then
+    printf '1\n' >/proc/sys/kernel/printk 2>/dev/null || true
+  fi
+  if command -v setterm >/dev/null 2>&1; then
+    setterm -blank 0 -powersave off -cursor on <"${tty}" >"${tty}" 2>/dev/null || true
+  fi
+}
+
+mok_clear_screen() {
+  local tty="$1"
+  printf '\033c\033[2J\033[H\033[3J' >"${tty}" 2>/dev/null || true
+}
+
+# Lines stay within 80 columns so the password is readable on the text console.
+draw_mok_screen() {
+  local tty="$1" pass="$2"
+  mok_clear_screen "${tty}"
+  {
+    printf '\n'
+    printf 'MarvinOS Secure Boot\n'
+    printf '\n'
+    printf 'The NVIDIA driver key must be enrolled on the next reboot.\n'
+    printf '\n'
+    printf 'MokManager password: %s\n' "${pass}"
+    printf '\n'
+    printf 'Write that password down. It is case-sensitive.\n'
+    printf '\n'
+    printf 'After reboot, the blue MokManager screen appears:\n'
+    printf '  1. Enroll MOK\n'
+    printf '  2. Continue\n'
+    printf '  3. Yes\n'
+    printf '  4. Type %s\n' "${pass}"
+    printf '  5. Reboot\n'
+    printf '\n'
+    printf 'Press Enter to reboot.\n'
+  } >"${tty}" 2>/dev/null || true
+}
+
+# Keep firstboot alive until the user has seen the MOK password and presses Enter.
+# Machines without Secure Boot never reach this screen.
+wait_for_mok_reboot_confirm() {
+  local pass tty ans
+  if ! secure_boot_enabled; then
+    rm -f /var/lib/marvinos/mok-enroll-required /run/marvinos-mok-screen
+    log "Secure Boot is off — skipping MOK password screen"
+    return 0
+  fi
+  pass="$(mok_password)"
+  tty="$(mok_console_tty)"
+  log "Secure Boot MOK enrollment required; password=${pass}"
+  mok_prepare_text_screen "${tty}"
+  log "waiting for Enter on the cleared MOK text screen (${tty})"
+  while true; do
+    draw_mok_screen "${tty}" "${pass}"
+    ans=""
+    if ! IFS= read -r ans <"${tty}"; then
+      sleep 1
+      continue
+    fi
+    ans="$(printf '%s' "${ans}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+    # Enter alone confirms. "reboot" is accepted if someone types it.
+    if [ -z "${ans}" ] || [ "${ans}" = "reboot" ] || [ "${ans}" = "r" ]; then
+      log "user pressed Enter after MOK password"
+      rm -f /run/marvinos-mok-screen
+      return 0
+    fi
+  done
+}
+
 schedule_reboot() {
   local reason="$1"
+  local delay=2
   log "scheduling reboot (${reason})"
+  # A Secure Boot GPU host whose driver is not live cannot be fixed by
+  # rebooting again. Queue MOK enrollment and keep the password on screen.
+  if secure_boot_enabled && has_nvidia_pci && ! nvidia_ok; then
+    if ! ensure_secure_boot_mok; then
+      plymouth_pulse_stop
+      console_msg "Secure Boot blocked the NVIDIA driver, and the MOK key could not be queued."
+      console_msg "Setup stopped instead of rebooting again. See /var/log/marvinos-auto-setup.log"
+      log "stopping before reboot: Secure Boot MOK could not be queued"
+      exit 1
+    fi
+  fi
+  if mok_key_enrolled /var/lib/dkms/mok.pub; then
+    rm -f /var/lib/marvinos/mok-enroll-required
+  fi
+  # No Secure Boot, or the key is already enrolled: reboot with no MOK screen.
+  if ! secure_boot_enabled || mok_key_enrolled /var/lib/dkms/mok.pub; then
+    rm -f /var/lib/marvinos/mok-enroll-required /run/marvinos-mok-screen
+  fi
+  if [ -f /var/lib/marvinos/mok-enroll-required ]; then
+    wait_for_mok_reboot_confirm
+    delay=1
+    log "MOK password acknowledged — rebooting"
+  fi
   sync
   # Detach reboot, then stay running so GDM (After=this oneshot) cannot
   # start in the window before the kernel actually reboots.
-  systemd-run --unit=marvinos-auto-setup-reboot.service --on-active=2s /bin/systemctl reboot \
+  systemd-run --unit=marvinos-auto-setup-reboot.service --on-active="${delay}s" /bin/systemctl reboot \
     || systemctl reboot || true
   sleep 120
   log "reboot still pending — forcing"
@@ -214,25 +465,39 @@ on_signal() {
   # first-reboot when TERM arrived right after exit-10 (wait-for-setup then
   # held login forever on the stale phase file).
   if has_nvidia_pci && [ "${phase_now}" = "first-reboot" ]; then
-    allow_nvidia_modules
-    echo "second-reboot" >"${PHASE}"
-    sync
-    log "marked second-reboot after ${sig} (driver reboot still required; nvidia-smi may already look OK)"
-    # Detach reboot so wait-for-setup does not sit on a dead firstboot forever.
-    systemd-run --unit=marvinos-auto-setup-reboot.service --on-active=2s /bin/systemctl reboot \
-      || systemctl reboot || true
+    # Only treat TERM as a driver reboot when setup already finished the
+    # driver change. A failed install must not advance to second-reboot.
+    if [ -f /var/lib/marvinos/driver-reboot-required ]; then
+      allow_nvidia_modules
+      echo "second-reboot" >"${PHASE}"
+      sync
+      log "marked second-reboot after ${sig} (driver reboot still required; nvidia-smi may already look OK)"
+      schedule_reboot "NVIDIA driver needs reboot after ${sig}"
+    else
+      touch "${NEED}"
+      rm -f "${PHASE}"
+      sync
+      log "setup interrupted after ${sig} before a successful driver install — needs-setup remains"
+    fi
   elif [ "${phase_now}" = "second-reboot" ]; then
-    # TERM mid second-reboot (failed setup, forced reset, etc.) used to leave
-    # phase=second-reboot with no schedule_reboot — wait-for-setup held GDM.
-    # Clear phase so needs-setup / idle release can show login; keep NEED.
+    # Scheduled reboot after a driver/MOK pass sends TERM to this oneshot.
+    # Clearing phase here made the next boot look like first-reboot and loop.
+    if [ -f /var/lib/marvinos/driver-reboot-required ]; then
+      echo "second-reboot" >"${PHASE}"
+      sync
+      log "kept second-reboot after ${sig} (driver reboot still required)"
+    else
+      # TERM mid second-reboot setup (failed setup, forced reset, etc.).
+      touch "${NEED}"
+      rm -f "${PHASE}"
+      sync
+      log "cleared second-reboot phase after ${sig} — needs-setup remains for Finish Setup"
+    fi
+  elif has_nvidia_pci && ! nvidia_ok; then
     touch "${NEED}"
     rm -f "${PHASE}"
     sync
-    log "cleared second-reboot phase after ${sig} — needs-setup remains for Finish Setup"
-  elif has_nvidia_pci && ! nvidia_ok; then
-    echo "second-reboot" >"${PHASE}"
-    sync
-    log "marked second-reboot after ${sig}"
+    log "interrupted after ${sig} with NVIDIA present and driver not live — needs-setup remains"
   fi
   exit 0
 }
@@ -347,13 +612,15 @@ run_setup() {
   "${setup_cmd[@]}" 2>&1 | tee -a "${DETAIL_LOG}" | while IFS= read -r line || [ -n "${line}" ]; do
     echo "${line}" >>"${LOG}"
     case "${line}" in
-      "==>"*|*"nvidia-driver"*|*"ollama pull"*|*"ok   "*|*"FAIL"*|*"ERROR"*|*"REBOOT"*|*"already present"*)
+      "==>"*|*"nvidia-driver"*|*"ollama pull"*|*"ok   "*|*"FAIL"*|*"ERROR"*|*"REBOOT"*|*"already present"*|*"MokManager"*|*"MOK"*|*"Secure Boot"*)
         console_msg "${line}"
         ;;
     esac
   done
   local rc=${PIPESTATUS[0]}
-  set -e
+  # Keep errexit off: `return 10` (driver reboot required) must not abort
+  # auto-setup before MOK password display / schedule_reboot. The caller
+  # restores `set -e` after capturing setup_rc.
   log "marvinos-setup exit=${rc}"
   console_msg "marvinos-setup finished (exit ${rc})"
   return "${rc}"
@@ -394,18 +661,29 @@ case "${phase}" in
       exit 0
     fi
 
-    # Driver path: PCI NVIDIA present but nvidia-smi not usable yet.
-    # Also honor setup exit 10 (reboot required) even if nvidia-smi briefly
-    # looks OK after a live .run — missing this left first-reboot stuck with
-    # "reboot required" text and no schedule_reboot (blew past the 7‑min step).
-    if [ "${setup_rc}" -eq 10 ] || (has_nvidia_pci && ! nvidia_ok); then
+    # Honor setup exit 10 even if nvidia-smi briefly looks OK after a live .run.
+    if [ "${setup_rc}" -eq 10 ]; then
       allow_nvidia_modules
+      touch /var/lib/marvinos/driver-reboot-required
       echo "second-reboot" >"${PHASE}"
       sync
       log "NVIDIA driver staged (rc=${setup_rc}) — second reboot next (models/stack)"
-      plymouth_msg "NVIDIA driver installed — keep install media inserted for second reboot (models/setup)."
+      if [ -f /var/lib/marvinos/mok-enroll-required ]; then
+        show_mok_password
+      else
+        plymouth_msg "NVIDIA driver installed — keep install media inserted for second reboot (models/setup)."
+      fi
       schedule_reboot "NVIDIA driver needs reboot"
       exit 0
+    fi
+
+    # A GPU host must not finish as thin/CPU just because setup exited 0.
+    if [ "${setup_rc}" -eq 0 ] && has_nvidia_pci && ! nvidia_ok; then
+      log "setup exited 0 but NVIDIA GPU is present and nvidia-smi is not live — refusing thin fallback"
+      touch "${NEED}"
+      rm -f "${PHASE}"
+      plymouth_msg "NVIDIA driver is not active. Setup stopped so this GPU host is not left as a thin client."
+      exit 1
     fi
 
     # Thin/CPU success without marvinos.target, or unexpected rc.
@@ -442,10 +720,34 @@ case "${phase}" in
     set -e
     plymouth_pulse_stop
 
-    if stack_up || { nvidia_ok && [ "${setup_rc}" -eq 0 ]; } || [ "${setup_rc}" -eq 0 ]; then
+    if [ "${setup_rc}" -eq 10 ]; then
+      allow_nvidia_modules
+      touch /var/lib/marvinos/driver-reboot-required
+      echo "second-reboot" >"${PHASE}"
+      sync
+      log "second reboot still needs another driver reboot (rc=10)"
+      if [ -f /var/lib/marvinos/mok-enroll-required ]; then
+        show_mok_password
+      else
+        plymouth_msg "NVIDIA driver still needs a reboot. Keep install media inserted."
+      fi
+      schedule_reboot "NVIDIA driver still needs reboot"
+      exit 0
+    fi
+
+    if has_nvidia_pci && ! nvidia_ok; then
+      log "second reboot still missing NVIDIA — needs-setup remains"
+      touch "${NEED}"
+      rm -f "${PHASE}"
+      rm -f /var/lib/marvinos/driver-reboot-required
+      exit 1
+    fi
+
+    if [ "${setup_rc}" -eq 0 ] && { stack_up || nvidia_ok || ! has_nvidia_pci; }; then
       echo "third-reboot" >"${PHASE}"
       touch "${MARKER}"
       rm -f "${NEED}"
+      rm -f /var/lib/marvinos/driver-reboot-required
       sync
       log "second reboot setup OK — third reboot for login"
       plymouth_msg "Models ready — third reboot: starting login. Safe to remove install media."

@@ -1,4 +1,5 @@
 gdm3
+xserver-xorg
 gnome-shell
 gnome-session
 gnome-settings-daemon

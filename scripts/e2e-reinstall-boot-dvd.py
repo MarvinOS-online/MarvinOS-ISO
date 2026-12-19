@@ -75,8 +75,11 @@ def main() -> None:
     t = ""
     for attempt in range(12):
         t = shot_ocr(s, f"menu0_{attempt}", prefix="e2e_boot")
-        if "please select boot device" in t or any(
-            x in t for x in ("dud-rom", "dvd-rom", "harddisk", "firmware setup")
+        # Wait until OCR actually lists the boot rows. A bare
+        # "please select boot device" header is not enough: VM101 missed the
+        # installed MarvinOS EFI entry that way and Down×1 booted the disk.
+        if "harddisk" in t and any(
+            x in t for x in ("dud-rom", "dvd-rom", "cdrom", "cd/dvd", "qemu dvd")
         ):
             save_phase_shot(f"/tmp/e2e_boot_menu0_{attempt}.png", "01_ovmf_boot_menu.png")
             break

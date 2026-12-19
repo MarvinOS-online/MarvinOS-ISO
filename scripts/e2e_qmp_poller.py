@@ -16,7 +16,10 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-DEFAULT_QMP = "/var/run/qemu-server/100.qmp"
+import os
+
+_E2E_VMID = (os.environ.get("E2E_VMID") or "100").strip()
+DEFAULT_QMP = os.environ.get("E2E_QMP") or f"/var/run/qemu-server/{_E2E_VMID}.qmp"
 STUCK_SECS = 60  # 1 minute — user-requested poller watchdog
 
 

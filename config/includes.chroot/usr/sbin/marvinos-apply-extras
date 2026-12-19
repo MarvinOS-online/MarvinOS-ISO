@@ -126,8 +126,10 @@ if is_headless; then
 fi
 
 ACCESSORIES_PKGS=(
+  # Omit gnome-backgrounds — stock GNOME wallpapers must not reappear after the
+  # 0900 branding strip (Settings → Background stays MarvinOS-only).
   gnome-characters gnome-clocks gnome-calendar gnome-weather gnome-contacts
-  gnome-connections gnome-snapshot gnome-font-viewer simple-scan gnome-backgrounds
+  gnome-connections gnome-snapshot gnome-font-viewer simple-scan
 )
 
 # --- Always: non-free firmware + microcode (agreed on License; no Extras ask) ---
@@ -197,6 +199,13 @@ EOF
 
   # Full Graphical Desktop always includes GNOME Accessories (no Extras checkbox).
   ensure_pkgs "${ACCESSORIES_PKGS[@]}"
+  # Never leave stock GNOME wallpapers (branding hook strips them from the ISO;
+  # purge if anything re-pulled the package as a dependency).
+  if in_target dpkg-query -W -f='${Status}\n' gnome-backgrounds 2>/dev/null \
+      | grep -q 'install ok installed'; then
+    in_target apt-get -y purge gnome-backgrounds 2>/dev/null \
+      || log "gnome-backgrounds purge skipped"
+  fi
 fi
 
 # --- Passwordless sudo ------------------------------------------------------

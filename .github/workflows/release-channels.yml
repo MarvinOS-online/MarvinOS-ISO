@@ -1,0 +1,45 @@
+# ISO images are ~19 GB and are not built on GitHub-hosted runners (disk, time,
+# offline plant). Rolling releases are published by:
+#   ./build.sh iso  →  scripts/publish-github-release.sh
+# after a successful local/self-hosted build on branch main or daily-builds.
+#
+# This workflow only documents the channel contract on each push and fails
+# closed if someone expects CI to attach an ISO.
+name: Release channels
+
+on:
+  push:
+    branches: [main, daily-builds]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  channel-info:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Explain how ISO releases are published
+        run: |
+          set -euo pipefail
+          branch="${GITHUB_REF_NAME}"
+          case "${branch}" in
+            main) channel=stable ;;
+            daily-builds) channel=daily ;;
+            *) channel=unknown ;;
+          esac
+          cat <<EOF
+          Branch:  ${branch}
+          Channel: ${channel}
+
+          Stable download URLs (after a builder runs ./build.sh iso):
+            https://github.com/${GITHUB_REPOSITORY}/releases/tag/stable
+            https://github.com/${GITHUB_REPOSITORY}/releases/tag/daily
+            https://github.com/${GITHUB_REPOSITORY}/releases/download/${channel}/
+
+          GitHub caps each release asset at 2 GiB. The ISO is uploaded as
+          MarvinOS-latest.iso.part* plus SHA256SUMS (see README).
+
+          This Actions job does not build or upload the ISO.
+          EOF

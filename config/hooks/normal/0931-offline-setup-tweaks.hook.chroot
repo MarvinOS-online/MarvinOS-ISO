@@ -40,6 +40,38 @@ if [ -f "$NATIVE_ENV_EX" ]; then
   sed -i 's|en_US-libritts_r-medium|en_US-libritts-high|g' "$NATIVE_ENV_EX" || true
 fi
 
+# Pascal/legacy NVIDIA .run uses --no-questions, which answers
+# "Install without signing". Secure Boot then rejects nvidia.ko and setup
+# exits before MokManager. Sign with the DKMS MOK and skip the load until
+# the key is enrolled. Do not edit the AIFS git tree; patch the installed copy.
+NVDRV=/opt/marvinos/native/bin/ensure-nvidia-driver.sh
+if [ -f "$NVDRV" ] && ! grep -q 'module-signing-secret-key' "$NVDRV"; then
+  python3 - <<'PY'
+from pathlib import Path
+p = Path("/opt/marvinos/native/bin/ensure-nvidia-driver.sh")
+text = p.read_text()
+old = '''  say "installing NVIDIA ${ver} with DKMS (this takes a few minutes)"
+  if ! sh "${run}" --silent --dkms --no-questions --ui=none --no-x-check --no-nouveau-check >"${CACHE_DIR}/install-${ver}.log" 2>&1; then
+'''
+new = '''  say "installing NVIDIA ${ver} with DKMS (this takes a few minutes)"
+  sign_args=()
+  if command -v mokutil >/dev/null 2>&1 && mokutil --sb-state 2>/dev/null | grep -qi "SecureBoot enabled"; then
+    command -v dkms >/dev/null 2>&1 && dkms generate_mok >/dev/null 2>&1 || true
+    if [ ! -f /var/lib/dkms/mok.key ] || [ ! -f /var/lib/dkms/mok.pub ]; then
+      die "Secure Boot is enabled but the DKMS module-signing key is missing"
+    fi
+    sign_args=(--skip-module-load --module-signing-secret-key=/var/lib/dkms/mok.key --module-signing-public-key=/var/lib/dkms/mok.pub)
+    say "Secure Boot: signing NVIDIA modules with the DKMS MOK"
+  fi
+  if ! sh "${run}" --silent --dkms --no-questions --ui=none --no-x-check --no-nouveau-check "${sign_args[@]}" >"${CACHE_DIR}/install-${ver}.log" 2>&1; then
+'''
+if old not in text:
+    raise SystemExit("ensure-nvidia-driver.sh install line not found")
+p.write_text(text.replace(old, new, 1))
+print("    patched ensure-nvidia-driver.sh to sign modules on Secure Boot")
+PY
+fi
+
 chmod +x /usr/sbin/marvinos-install-offline-bundle 2>/dev/null || true
 chmod +x /usr/sbin/marvinos-auto-setup /usr/sbin/marvinos-wait-for-setup 2>/dev/null || true
 chmod +x /usr/sbin/marvinos-apply-extras /usr/sbin/marvinos-apply-install-profile \

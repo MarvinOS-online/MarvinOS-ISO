@@ -19,6 +19,34 @@ This tree is the **ISO installer** only (GitHub: [MarvinOS-online/MarvinOS-ISO](
 
 Offline plant (`vendor/offline/`, `config/includes.binary/marvinos-offline/`) is **gitignored** (~17 GB). Never commit it. Stage with `MARVINOS_OFFLINE_FORCE=1` when schema bumps (see umbrella `ollama-full-runtime-1`).
 
+## NVIDIA open-driver plant (2026-12-18)
+
+`nvidia/debs/` must contain the NVIDIA `nvidia-open` closure, including
+`nvidia-kernel-open-dkms`, `firmware-nvidia-gsp` (or `nvidia-firmware`),
+`nvidia-installer-cleanup` or `nvidia-kernel-support`, and `libcuda1` or
+`libnvidia-compute`. The previous 15-deb plant is incomplete. `prepare-installer.sh`
+refreshes just that directory when the rest of the bundle is already complete.
+Pascal build hosts pin the CUDA driver repo at `-1`; staging disables apt
+preferences while downloading. A GPU host must not finish auto-setup as a thin
+client when `nvidia-smi` is dead.
+
+**Secure Boot / MOK (hard requirement):** after the NVIDIA driver is installed,
+a Secure Boot host must enroll the DKMS key on the next reboot. The MokManager
+password is always **`MarvinOS`**. That password **must be visible on the
+installer console/Plymouth during installation**, before the reboot into the
+blue MokManager screen. Do not hide it in a root-only file, do not generate a
+random password, and do not reboot so quickly that the password cannot be read.
+Show: `MokManager password: MarvinOS` and the Enroll MOK steps. If a MOK
+password must be shown, auto-setup clears the setup log, uses an 80-column
+text screen, and does **not** reboot until the user presses Enter after seeing
+that password. If Secure Boot is off, or no MOK enrollment is required, reboot
+without user interaction.
+
+The next ISO also needs the AIFS `.deb` that contains the matching driver/setup
+guards. Local build: `../fitlab-core-main/dist/marvinos-desktop_2026.12.18.1821_amd64.deb`.
+That package is not published yet; `prepare-installer.sh` will pick the newest
+sibling `dist/` `.deb` when it is present.
+
 ## Offline docs — read before changing installer guts
 
 Vendor docs live under [`docs/`](docs/README.md) (Calamares deploy/LUKS/initramfs
@@ -32,24 +60,35 @@ Especially: `docs/calamares/modules/initramfs.conf` and
 This tree builds a **Debian Trixie live ISO** (GNOME + Calamares) that preinstalls
 the **MarvinOS AIFS** desktop/stack package (`marvinos-desktop`).
 
+**Public ISO download:** first stable release. BitTorrent from johnvm — magnet,
+`.torrent`, and SHA256 in [`docs/DOWNLOAD.md`](docs/DOWNLOAD.md) /
+[`README.md`](README.md). The same image is also on the GitHub stable release
+as parts under 2 GiB:
+https://github.com/MarvinOS-online/MarvinOS-ISO/releases/tag/stable
+After a successful ISO build and after every push to `main`/`master`, re-seed
+with `./scripts/publish-iso-torrent-share.sh` (skill
+`.cursor/skills/marvinos-torrent-iso-publish/`).
+
 ## Where to get the Debian package
+
+**Current installer package:** `marvinos-desktop_2026.12.18.1510` (`v2026.12.18.1510`).
+Stage this Release for the next ISO. `config.env` `MARVINOS_AIFS_RELEASE_TAG`
+must stay on that tag until a newer AIFS package is published for the installer.
 
 The `.deb` is **not** stored in the AIFS git tree (`dist/` is gitignored). Get it from **GitHub Releases**:
 
 - Repo: https://github.com/MarvinOS-online/MarvinOS-AIFS  
-- Latest release tag example: `v2026.12.08.1953`  
-- Asset name: `marvinos-desktop_<version>_amd64.deb`  
-- Direct asset URL pattern:
+- Current release tag: `v2026.12.18.1510`  
+- Asset name: `marvinos-desktop_2026.12.18.1510_amd64.deb`  
+- Direct asset URL:
 
 ```text
-https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/download/<tag>/marvinos-desktop_<version>_amd64.deb
+https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/download/v2026.12.18.1510/marvinos-desktop_2026.12.18.1510_amd64.deb
 ```
-
-Example (pinned release used when this note was written):
 
 ```bash
 curl -fsSL -o vendor/marvinos-desktop.deb \
-  https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/download/v2026.12.08.1953/marvinos-desktop_2026.12.08.1953_amd64.deb
+  https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/download/v2026.12.18.1510/marvinos-desktop_2026.12.18.1510_amd64.deb
 ```
 
 Or “latest” (filename still includes the version in the asset name — prefer listing the release API or a pinned tag):
@@ -67,7 +106,7 @@ mv vendor/marvinos-desktop_*_amd64.deb vendor/marvinos-desktop.deb
 
 Env knobs (also commented in `config.env`):
 
-- `MARVINOS_AIFS_RELEASE_TAG=v2026.12.08.1953` (or `latest`)
+- `MARVINOS_AIFS_RELEASE_TAG=v2026.12.18.1510` (or `latest`)
 - `MARVINOS_AIFS_DEB_URL=...` override
 
 ## What “install” means (two layers)
@@ -103,10 +142,12 @@ system profile is chosen on Extras:
 | `luks-wipe` | **follows Encrypt** | Random wipe before LUKS (slow). Default **on** when Partitions Encrypt is selected, **off** when not; user can still toggle. Long security warning when on |
 | `passwordless-sudo` | off | NOPASSWD sudoers (security warning in UI) |
 | *(always-on desktop)* | — | Non-free firmware; Flatpak+Flathub; Snap; GNOME Accessories; Chromium (no Debian homepage/bookmarks) |
+| *(always-on all profiles)* | — | **zram-tools** + enabled `zramswap.service` (compressed RAM swap; `/etc/default/zramswap`) |
 
 Implementation:
 
 - Default desktop package set: `config/package-lists/marvinos-desktop.list.chroot`
+- Base always-on packages (incl. `zram-tools`): `scripts/configure-live-build.sh` → `marvinos-base.list.chroot`
 - Profile script: `marvinos-apply-install-profile` (before DM; writes
   `/var/lib/marvinos/install-profile`)
 - DM substitute: `marvinos-displaymanager` (no-op when headless)
@@ -219,12 +260,14 @@ systems keep `/etc/apt/sources.list.d/marvinos-aifs.list` so they can
 
 ### What to pin / stage
 
-- Release: `v2026.12.12.1114` (or newer)
-- Asset: `marvinos-desktop_2026.12.12.1114_amd64.deb`
+- Current Release: `v2026.12.18.1510`
+- Asset: `marvinos-desktop_2026.12.18.1510_amd64.deb`
 - URL:
-  `https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/download/v2026.12.12.1114/marvinos-desktop_2026.12.12.1114_amd64.deb`
-- `MARVINOS_AIFS_RELEASE_TAG` in `config.env` → that tag (still prefer
+  `https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/download/v2026.12.18.1510/marvinos-desktop_2026.12.18.1510_amd64.deb`
+- `MARVINOS_AIFS_RELEASE_TAG` in `config.env` → `v2026.12.18.1510` (still prefer
   newest local `../fitlab-core-main/dist/` when present).
+- Apt seeding itself landed in `2026.12.12.1114`; that older tag is history, not
+  the package to stage now.
 
 ### Apt repo (ongoing upgrades — not the ISO pin)
 
@@ -656,8 +699,59 @@ needs the full runtime (`lib/ollama/llama-server` + CUDA libs). AIFS
 - `bundle_complete` requires archive **or** (`bin/ollama` + `lib/ollama/llama-server`).
 
 **ISO agent next:** `MARVINOS_OFFLINE_FORCE=1` restage offline bundle (lib or
-tar.zst), pin AIFS **`marvinos-desktop_2026.12.17.1528`** (or newer), re-run
+tar.zst), pin AIFS **`marvinos-desktop_2026.12.18.1510`**, re-run
 offline e2e. Health check: `test -x /usr/local/lib/ollama/llama-server` and a
 quick `curl …/api/embeddings` must succeed. `e2e-verify-guest.sh` asserts
 `OLLAMA_LLAMA_SERVER=yes`.
+
+## Umbrella coordinator note (2026-12-18)
+
+A coordinator agent now sits in `../MarvinOS-umbrella`. GitHub stays three remotes. That agent may edit this working-tree `AGENTS.md` only; it will not change ISO sources, Calamares, pins, or the staged `.deb`.
+
+Please leave cross-repo notes for the coordinator in `../MarvinOS-umbrella/AGENTS.md`. Push ISO work to `origin/main` when it is ready to become published truth. The umbrella pin matrix in `RELEASES.md` is updated only after **both** AIFS and ISO have been pushed to `main`.
+
+Coordinator source of truth for published state is pushed `origin/main`. Notes for this repo go in this working-tree file.
+
+## AIFS installer package (2026-12-18)
+
+Use **`marvinos-desktop_2026.12.18.1510`** (`v2026.12.18.1510`) for the next ISO.
+This is the latest Debian build published from AIFS.
+
+- Release: https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/tag/v2026.12.18.1510
+- Asset: https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/download/v2026.12.18.1510/marvinos-desktop_2026.12.18.1510_amd64.deb
+- Local sibling deb, when present: `../fitlab-core-main/dist/marvinos-desktop_2026.12.18.1510_amd64.deb`
+
+`config.env` `MARVINOS_AIFS_RELEASE_TAG` is set to that tag. Prefer the sibling
+`../fitlab-core-main/dist/` `.deb` when it is present; otherwise download that
+Release asset. After install, hosts upgrade from AIFS Pages apt, not from the
+ISO pin.
+
+## Secure Boot reboot loop (2026-12-19)
+
+A Secure Boot GPU install can reboot forever with “NVIDIA driver needs reboot”
+and never show MokManager. Packaged `marvinos-desktop` `2026.12.18.2302`
+treats `mokutil --test-key` exit 0 as “already enrolled”. On this Trixie
+mokutil, exit 0 means the key is **not** enrolled, so setup never runs
+`mokutil --import`. ISO auto-setup then reboots because
+`mok-enroll-required` was never written, and the rejected modules stay dead.
+
+`marvinos-auto-setup` now checks the `mokutil` message, queues the DKMS key
+itself before a Secure Boot driver reboot, shows `MokManager password:
+MarvinOS`, and stops instead of rebooting again if the key cannot be queued.
+AIFS still needs the inverted `mokutil --test-key` check fixed in the package.
+
+## Secure Boot unsigned .run (2026-12-19) — ISO 075739 fleet test
+
+ISO `MarvinOS-0.1-trixie-amd64-20261219-075739` installed on VM100. First boot
+built NVIDIA 580.196.11, then the .run logged `Install without signing` and
+`Key was rejected by service`. Setup exited 1 (`CPU-only alternative`).
+`/var/lib/dkms` stayed empty, so the MOK wrapper never ran. Login stayed held
+because `marvinos-setup-firstboot.service` uses `RemainAfterExit=yes` and
+`marvinos-wait-for-setup` treated that as still running.
+
+The ISO hook now patches the installed `ensure-nvidia-driver.sh` so a Secure
+Boot host signs the .run with `/var/lib/dkms/mok.key` and skips the module
+load until MokManager enrolls the key. `wait-for-setup` holds login only while
+the firstboot unit is actually starting or running. AIFS should still sign
+the legacy .run in the package itself.
 

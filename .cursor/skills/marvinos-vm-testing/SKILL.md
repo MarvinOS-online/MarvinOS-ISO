@@ -12,6 +12,12 @@ Product layout (umbrella + AIFS + this ISO):
 https://github.com/MarvinOS-online/MarvinOS — pin matrix in `RELEASES.md`.  
 Do not edit AIFS sources from ISO work; bump `MARVINOS_AIFS_RELEASE_TAG` + umbrella pins when contracts change.
 
+**BitTorrent ISO share:** after every successful ISO build and after every push
+to `main` or `master`, seed the ISO with
+`.cursor/skills/marvinos-torrent-iso-publish/SKILL.md`
+(`./scripts/publish-iso-torrent-share.sh`). Public download + SHA256:
+[`docs/DOWNLOAD.md`](../../../docs/DOWNLOAD.md).
+
 ## Timing budget (hard)
 
 **Full e2e (DVD boot → Calamares → three-reboot setup → login) should finish in
@@ -73,6 +79,7 @@ Default layout (leave alone):
 - Disk: `scsi0`
 - CD: `ide2` as `none,media=cdrom` (empty CD drive present)
 - Boot order: `scsi0;ide2`
+- Firmware: OVMF + EFI vars with Secure Boot (`pre-enrolled-keys=1`, `ms-cert=2023k`) on VM100 and VM101. Recreating `efidisk0` wipes NVRAM, so the named `MarvinOS` EFI entry disappears until the next install; the boot menu is then **Hard Disk → DVD-ROM → Firmware** (**Down×1** for DVD). Screenshot to confirm.
 
 Attach an ISO to `ide2` only when the user needs the installer media available; still do not change boot order or other hardware.
 
@@ -94,6 +101,7 @@ That is the supported way to choose installer vs installed system. Do not rewire
    - One Down too many → Firmware Setup (language menu); **Up** once
 6. Screenshot and confirm DVD-ROM is the highlight target before Enter.
    OCR often reads **`dud-rom`** for DVD-ROM — treat `dud-rom` / `dvd-rom` / `cdrom` as the DVD entry. Whole-menu OCR lists every row, so `dud-rom` alone does **not** mean DVD is highlighted.
+   Wait until the menu OCR actually lists **Hard Disk** and **DVD-ROM**. A bare `please select boot device:` header made VM101 miss the installed **MarvinOS** EFI row (`marv inds`) and Down×1 booted LUKS on disk.
 7. Press **Enter** (required — highlighting alone does not boot)
 
 **Hard rule:** After that Enter, OCR must show the **live GRUB** menu (`MarvinOS Installer`, `enter: boot`). Bare `grub>` / “Minimal BASH-like line editing” is the **disk** stub (missed DVD). Firmware “Select Language”, `please unlock disk` / `cryptsetup`, or HD boot are also misses — reset and redo Esc → correct Downs → Enter. Never treat a soft OCR timeout as success on the boot menu.
@@ -186,8 +194,10 @@ Do **not** mouse LUKS passphrase fields, encrypt checkboxes, or footer buttons �
 - App folders: Accessories + Utilities + Settings (system dconf; new users inherit). **MarvinOS Setup** (`marvinos-finish-setup.desktop`) lives in the **Settings** folder — not top-level Activities.
 - Plymouth: live ISO may show “Please wait. The installer is loading.”; **installed** theme/initrd must strip that (`install-wait-message.sh installed` from `marvinos-rebuild-initramfs`, which must still run `update-initramfs` after live purge removes `.orig`). Do **not** ship a `local-bottom` `plymouth hide-message` hook — it hung boot after LUKS unlock on QEMU (framebuffer stuck on “set up successfully”).
 - GNOME Backgrounds: branding hook strips all `gnome-background-properties/*.xml` except `marvinos.xml`, removes desktop-base theme `wallpaper/` trees and non-`marvinos` dirs under `/usr/share/backgrounds`, and purges `gnome-backgrounds`. Do not re-add that package to Accessories.
+- zramswap: `zram-tools` is in base packages; `zramswap.service` enabled via `multi-user.target.wants` + Calamares `services-systemd`. e2e asserts package + enabled/active + `swapon` shows a zram device.
+- Guest IP after install: discover by VM MAC. Idle GDM often has no ARP entry — if neigh is empty, ping-sweep `10.9.0.1–254` then re-read neigh. Do **not** assume the default `10.9.0.153`. Parallel e2e: `E2E_VMID=100` (thick/GPU) and `E2E_VMID=101` (thin/no GPU); keep `E2E_PROFILE=desktop`. Thin verify expects `MARVINOS_MODE=thin` and local qdrant/ollama/whisper inactive.
 - LUKS unlock splash (`aaa-marvinos-luks-hint`): require an **active** `/cryptroot/crypttab` mapping line — Debian always plants an empty crypttab file, so file-existence checks false-positive on non-LUKS boots. E2E: `E2E_NO_LUKS=1` unchecks Encrypt at checkbox ≈(205,595); postinstall watch exits **19** on any unlock splash (`FALSE_LUKS_SPLASH`).
-- Extras checkboxes (1280×800): OpenSSH ≈(230,242), Random-wipe ≈(230,295), Headless ≈(230,190). Do **not** use Y≈360–390 — that is Passwordless sudo.
+- Extras rows (1280×800): click the **label**, not the checkbox. QML MouseArea ignores checkbox hits. Headless ≈(500,246), OpenSSH ≈(500,298), Random-wipe ≈(500,380). y=222 hits Full Graphical.
 - Wipe **default** follows Partitions Encrypt (`packagechooserq.qml` `applyEncryptionWipeDefault`): LUKS → wipe on; plain → wipe off. User can still toggle. E2E: uncheck wipe only on LUKS path (`E2E_NO_LUKS=0`); non-LUKS leaves wipe off.
 - Wipe skip for e2e: plant `/tmp/marvinos-skip-luks-wipe` + `printf skip >/tmp/marvinos-luks-wipe.pref` in the live session (and sticky ids without `luks-wipe`). Do **not** type `marvinos.skip_luks_wipe` into live GRUB via QMP — it corrupts the cmdline. Summary may still list wipe in OCR; proceed only after skip plant so `marvinos-luks-prep-wipe` no-ops.
 - Postinstall LUKS OCR: match unlock *prompt* phrases only — never bare `luks-` (success lines also contain the UUID and caused password spam).
@@ -249,10 +259,10 @@ OCR frequently truncates or rewrites the title:
 | Partitions | Prefer **Erase disk** + Encrypt. **Never Alt+C here** — Cancel’s mnemonic toggles **Encrypt**. Branding uses `windowExpanding: fullscreen` (maximized). Passphrase/confirm fields ≈Y**585–600** (above disk bars; Y≤560 empty, Y≥620 hits Current map). Passphrase **(480, Y)** → Confirm **(760, Y)**. Prove green check + Next → sidebar logo focus → **Alt+N** (never while focus in pw). Footer Next is **(1135, 785)** — **(1080, 775) hits Back**. Treat Keyboard after Partitions as Back mishit. |
 | License | Four required checkboxes (AGPL, AS-IS, Driver, CUDA/cuDNN). Title-bar → Tab/Space ×4 → **Alt+N**. |
 | Users | Fullscreen: click Full name `(520,125)` then **Tab chain** (Login→Hostname→Show-pw→PW→Confirm). Abs-clicks on Hostname/PW miss and type the password into Login (`bc12345`). After passwords: click Reuse band Y**430–455** x255, then Validate band Y**500–575** x255 (weak PW blocks Next). Sidebar → **Alt+N**. |
-| Extras | Uncheck wipe CheckBox `(322,390)` once. Plant skip via Alt+F2 **`touch /tmp/marvinos-skip-luks-wipe`** (bare touch — `bash -c touch /path` does **not** create the file) plus sticky ids **without** `luks-wipe` + `pref=skip`. GS defaultOn wipe still runs wipe if skip file missing (install stuck at 1% on tea/lunch i18n). Desktop: check SSH `(500,360)`. Sidebar → **Alt+N**. Summary must not list `luks-wipe`. |
+| Extras | Click row **labels**, not checkboxes. Wipe label `(500,380)` once. Plant skip via Alt+F2 **`touch /tmp/marvinos-skip-luks-wipe`** (bare touch — `bash -c touch /path` does **not** create the file) plus sticky ids **without** `luks-wipe` + `pref=skip`. GS defaultOn wipe still runs wipe if skip file missing (install stuck at 1% on tea/lunch i18n). Desktop: SSH label `(500,298)`. Headless: Headless label `(500,246)` then confirm the after-shot shows Headless checked. Sidebar → **Alt+N**. Summary must not list `luks-wipe`. |
 | Live GRUB | OCR often mangles footer (`Live, Boot Menu` → `live, boot nae`); match `boot menu` / `live, boot`. Menu text may be invisible (black box) — keys still work. E2E: **`e`** → End → append `marvinos.skip_luks_wipe` → **Ctrl-x** (wipe script honors cmdline). |
 | QMP type_text | Map `/`→`slash`, `-`→`minus`, `'`→`apostrophe`, `"`→`shift+apostrophe`, `%`→`shift+5`, `>`→`shift+dot`. Bare `key("/",…)` is **not** a valid qcode — wipe skip `touch /tmp/…` was a no-op until fixed. |
-| Extras sticky | `/tmp/marvinos-extras-ids` must win over GS in `marvinos-plant-extras-ids`. If GS still has `luks-wipe` only, SSH never enables → verify SSH empty OUT → cascade of false FAILs (looks like missing deb/branding). |
+| Extras sticky | `/tmp/marvinos-extras-ids` must win over GS. Wipe-skip plant must keep `headless,ssh` on headless runs — rewriting sticky to bare `ssh` after Summary installed VM102 as desktop. |
 | Summary | Body must say `this is an overview` / `ready to install`. Title-bar → **Alt+I**. Confirm “Install Now”: **Space**. Never match bare sidebar `summary`/`install`. |
 | Users stuck | If Alt+N types into Full name (`marvinnn`): passwords/validate failed or focus still in a field. Re-fill passwords (Confirm→Shift+Tab), uncheck Validate once, click Full name, then Alt+N. |
 | Live GRUB | Enter (mandatory) |
@@ -265,6 +275,8 @@ OCR frequently truncates or rewrites the title:
 | Welcome language | Always force American English via combo before Next (`e2e-ensure-english.py`); OCR of the combo label is unreliable. |
 | GDM login OCR | English `not listed?` or Norwegian `ikke pa listen?` / `ikke på listen?` both mean login is ready. |
 | First-reboot hang after driver | Detail log ends with `Or: sudo marvinos-setup -y -r` / `MARVINOS_REBOOT_REQUIRED=1` and auto-setup.log has `received TERM` with **no** `marvinos-setup exit=` → `on_signal` used to require `!nvidia_ok` and skipped `second-reboot` while `nvidia-smi` already looked OK. Wait-for-setup then held forever on stale `first-reboot` phase. Fixed in `marvinos-auto-setup` / `marvinos-wait-for-setup` (ISO 20261212-023116+). |
+| Secure Boot MOK password | After NVIDIA DKMS on Secure Boot, first boot **does not reboot** until Enter is pressed. Auto-setup stops GDM and the tty1 log tail, clears the screen, and shows an 80-column text page: `MokManager password: MarvinOS`, the Enroll MOK steps, and `Press Enter to reboot`. Keyboard: **Enter**. Do **not** treat this page as MokManager (`enroll mok` also appears in the password steps). If Secure Boot is off, or no MOK enrollment is required, the guest reboots with no prompt. Thin/headless VMs with no NVIDIA GPU never show this password. |
+| Secure Boot MokManager | After that confirmed reboot, shim shows a **solid blue** splash (`Shim UEFI key management`, ~10s). Poll QMP PPM blue-ratio only — OCR/convert is too slow and misses the window. Send **one** `spc` (or `ret`) with QMP `hold-time` ~350–400ms. Do **not** spam extra Enter: the menu default is **Continue boot**. Proven keys: Down → **Enroll MOK** → Enter; Down → **Continue** → Enter; Down → **Yes** (default is **No**) → Enter; type `MarvinOS` → Enter; **Reboot** is already highlighted → Enter. Missed timeout discards the pending MOK (`mokutil --list-new` empty). Start the watcher **before** reboot. |
 
 ### Verified click coordinates (1280×800 framebuffer)
 
@@ -278,8 +290,8 @@ Save new working coords here the moment they are proven (bullet appears / text a
 | Users → Password / Confirm | 400 / 800 | **378** | Side-by-side. Type without ctrl-a on empty. |
 | Users → Reuse root | 255 | **443** | While root section visible. |
 | Users → Validate quality | 255 | **514** | Click **after** Reuse (layout shift). Must uncheck or Next stays disabled. |
-| Extras → Headless / SSH / wipe | 500 / 500 / **322** | **290 / 360 / 390** | Wipe = CheckBox at (322,390). Label Y≥420 hits passwordless. |
+| Extras → Headless / SSH / wipe | **500 / 500 / 500** | **246 / 298 / 380** | Click the row **label**. Measured 2026-12-19. y=222 hits Full Graphical. |
 | Footer Next | **1135** | **785** | Measured: Back≈1045, Next≈1135, Cancel≈1230. Old (1080,775) was Back. |
 | Welcome → language combo | 370 | 695 | Opens list; type `American English` + Enter. Wrong click near `(220,700)` hits About. |
-| Extras → Headless row | 500 | 222 | Click row label inside card (`x≈300..1160`) — `MouseArea` calls `box.toggle()` once; **do NOT send Space afterwards**. Old `x=48` missed outside window. |
-| Extras → OpenSSH row | 500 | 285 | Click row label inside card — **no trailing Space**. |
+| Extras → Headless row | 500 | 246 | Click row label inside card (`x≈300..1160`) — `MouseArea` calls `box.toggle()` once; **do NOT send Space afterwards**. y=222 hit Full Graphical. |
+| Extras → OpenSSH row | 500 | 298 | Click row label inside card — **no trailing Space**. |

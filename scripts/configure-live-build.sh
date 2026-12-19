@@ -30,6 +30,8 @@ mkdir -p "${LIST_DIR}"
   echo "openssh-server"
   # Couples with openssh; apply-install-profile enables/disables both from Extras.
   echo "fail2ban"
+  # Compressed RAM swap (zramswap.service enabled via includes + services-systemd).
+  echo "zram-tools"
   echo "network-manager"
   echo "curl"
   echo "wget"
@@ -37,6 +39,10 @@ mkdir -p "${LIST_DIR}"
   echo "initramfs-tools"
   echo "busybox"
   echo "firmware-linux-free"
+  # Cleared 80-column MOK password screen after the NVIDIA GUI drops.
+  echo "kbd"
+  echo "console-setup"
+  echo "fbset"
 } > "${LIST_DIR}/marvinos-base.list.chroot"
 
 case "${DESKTOP}" in
@@ -54,6 +60,7 @@ EOF
     # DESKTOP_PKGS; headless profile purges GUI packages on the target).
     cat > "${LIST_DIR}/marvinos-desktop.list.chroot" <<'EOF'
 gdm3
+xserver-xorg
 gnome-shell
 gnome-session
 gnome-settings-daemon

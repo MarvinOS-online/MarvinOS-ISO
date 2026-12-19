@@ -110,7 +110,7 @@ soft_apt_update() {
 
 # Default desktop GNOME set (must stay in sync with marvinos-desktop.list.chroot).
 DESKTOP_PKGS=(
-  gdm3 gnome-shell gnome-session gnome-settings-daemon gnome-control-center
+  gdm3 xserver-xorg gnome-shell gnome-session gnome-settings-daemon gnome-control-center
   nautilus adwaita-icon-theme gnome-terminal gnome-text-editor gnome-calculator
   loupe file-roller gnome-system-monitor gnome-disk-utility baobab gnome-logs
   gnome-sushi evince zenity yelp gnome-keyring libpam-gnome-keyring

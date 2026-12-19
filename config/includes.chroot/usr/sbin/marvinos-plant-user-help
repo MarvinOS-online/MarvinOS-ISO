@@ -1,0 +1,78 @@
+#!/bin/bash
+# Plant world-readable MarvinOS documentation under /home so RAG
+# (SCAN_ROOTS=/home) can index it for every user.
+#
+# Directory name: /home/MarvinOS-<volume-uuid>
+# The UUID is the filesystem UUID of the volume that contains /home
+# (Btrfs, ext4, or vfat/EFI). Idempotent. Never fails the boot.
+set +e
+
+SRC_DIR=""
+for cand in \
+  /usr/share/marvinos/help \
+  /etc/skel/Documents
+do
+  if [ -f "${cand}/MarvinOS-User-Guide.md" ]; then
+    SRC_DIR="$cand"
+    break
+  fi
+done
+[ -n "$SRC_DIR" ] || exit 0
+
+volume_uuid() {
+  local uuid=""
+  uuid="$(findmnt -no UUID /home 2>/dev/null || true)"
+  [ -n "$uuid" ] || uuid="$(findmnt -no UUID / 2>/dev/null || true)"
+  [ -n "$uuid" ] || uuid="$(findmnt -no UUID /boot/efi 2>/dev/null || true)"
+  uuid="$(printf '%s' "$uuid" | tr -cd 'A-Za-z0-9-')"
+  printf '%s' "$uuid"
+}
+
+UUID="$(volume_uuid)"
+[ -n "$UUID" ] || exit 0
+
+DEST_DIR="/home/MarvinOS-${UUID}"
+mkdir -p "$DEST_DIR" || exit 0
+chown root:root "$DEST_DIR" 2>/dev/null || true
+chmod 755 "$DEST_DIR" 2>/dev/null || true
+
+# Publish every shipped help file into the shared directory.
+if [ -d "$SRC_DIR" ]; then
+  for src in "$SRC_DIR"/*; do
+    [ -f "$src" ] || continue
+    base="$(basename "$src")"
+    case "$base" in
+      .* ) continue ;;
+    esac
+    dest="${DEST_DIR}/${base}"
+    if [ -f "$dest" ] && cmp -s "$src" "$dest"; then
+      chown root:root "$dest" 2>/dev/null || true
+      chmod 644 "$dest" 2>/dev/null || true
+      continue
+    fi
+    cp -f "$src" "$dest" || continue
+    chown root:root "$dest" 2>/dev/null || true
+    chmod 644 "$dest" 2>/dev/null || true
+  done
+fi
+
+# Drop earlier per-user copies that still match the shipped guide, so Chat
+# does not return one hit per home. Leave a copy the user has edited.
+SRC_GUIDE="${SRC_DIR}/MarvinOS-User-Guide.md"
+if [ -f "$SRC_GUIDE" ] && [ -f /etc/passwd ]; then
+  while IFS=: read -r user _ uid _ _ home _; do
+    [ -n "$uid" ] || continue
+    [ "$uid" -ge 1000 ] || continue
+    [ "$uid" -lt 65534 ] || continue
+    case "$home" in
+      /home/*) ;;
+      *) continue ;;
+    esac
+    old="${home}/Documents/MarvinOS-User-Guide.md"
+    if [ -f "$old" ] && grep -q '^# MarvinOS User Guide$' "$old"; then
+      rm -f "$old"
+    fi
+  done </etc/passwd
+fi
+
+exit 0

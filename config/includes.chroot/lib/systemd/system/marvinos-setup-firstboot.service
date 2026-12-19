@@ -23,7 +23,8 @@ ConditionKernelCommandLine=!marvinos.skip_auto_setup=1
 Type=oneshot
 RemainAfterExit=yes
 # Driver download + DKMS + model pulls can take a long time.
-TimeoutStartSec=2h
+# MOK enrollment waits until the user presses Enter, so do not time out.
+TimeoutStartSec=infinity
 # Prefer a clean stop over hard kill mid-apt/NVIDIA install.
 TimeoutStopSec=2min
 KillMode=mixed

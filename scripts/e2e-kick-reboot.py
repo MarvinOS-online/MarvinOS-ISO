@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import subprocess
 import time
 
-QMP = "/var/run/qemu-server/100.qmp"
+_E2E_VMID = (os.environ.get("E2E_VMID") or "100").strip()
+QMP = os.environ.get("E2E_QMP") or f"/var/run/qemu-server/{_E2E_VMID}.qmp"
 
 
 def connect():

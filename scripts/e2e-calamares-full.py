@@ -12,7 +12,8 @@ from pathlib import Path
 
 from PIL import Image
 
-QMP = "/var/run/qemu-server/100.qmp"
+_E2E_VMID = (os.environ.get("E2E_VMID") or "100").strip()
+QMP = os.environ.get("E2E_QMP") or f"/var/run/qemu-server/{_E2E_VMID}.qmp"
 # Must pass libpwquality (dictionary + score). Abc12345 fails "too simplistic".
 PW = "M4rvinOS9Test42"
 USER = "Marvin"
@@ -43,13 +44,14 @@ USERS_VALIDATE_XY = (255, 514)  # click AFTER Reuse (layout shift)
 PART_ENCRYPT_YS = (585, 590, 595, 600)
 PART_PASSPHRASE_X = 480  # left field center (~x333–630)
 PART_CONFIRM_X = 760  # right field center (~x638–900)
-# Extras rows (Full Desktop, Headless, SSH, wipe, passwordless) — OCR tops on
-# 1280×800: Headless≈181, OpenSSH≈235, Random-wipe≈287, Passwordless≈366.
-# Checkbox is left of the title (~x230). Old (500,360)/(322,390) hit Passwordless.
-EXTRAS_HEADLESS_XY = (230, 190)
-EXTRAS_SSH_XY = (230, 242)
-# Wipe is a toggle — click ONCE on the CheckBox. Never multi-click (re-enables → 2TiB hang).
-EXTRAS_WIPE_XY = (230, 295)
+# Extras rows on 1280×800. packagechooserq.qml MouseArea ignores clicks on the
+# checkbox itself (`mouse.x < box.width + 20`); click the row label instead.
+# Measured 2026-12-19 from VM102 1280×800 extras shot: Headless title y≈246,
+# OpenSSH y≈298, wipe y≈380. y=222 hit Full Graphical. Do not click x≈265.
+EXTRAS_HEADLESS_XY = (500, 246)
+EXTRAS_SSH_XY = (500, 298)
+# Wipe is a toggle — click ONCE. Never multi-click (re-enables → 2TiB hang).
+EXTRAS_WIPE_XY = (500, 380)
 # Footer on fullscreen 1280×800 (measured from shot): Back≈1045, Next≈1135,
 # Cancel≈1230; label baseline ~Y785. (1080,775) was Back — do not use.
 FOOTER_NEXT_XYS = ((1135, 785), (1145, 785), (1125, 788), (1155, 780))
@@ -278,11 +280,17 @@ def accept_license(s, cur_png=""):
             t, png = shot(s, "lic_neste2")
     return t, png
 
+def extras_ids_for_profile(profile: str | None = None) -> str:
+    profile = (profile or os.environ.get("E2E_PROFILE") or "desktop").strip().lower()
+    return "headless,ssh" if profile == "headless" else "ssh"
+
+
 def plant_wipe_skip(s) -> None:
     """Create /tmp/marvinos-skip-luks-wipe via Alt+F2 (no sudo). Product wipe default stays ON.
 
     GNOME Run execs argv directly — do NOT use `bash -c touch /path` (that runs
     `touch` with no operands). Prefer bare `touch` / one quoted `bash -c '…'`.
+    Do **not** rewrite extras ids to bare `ssh` — that wiped Headless on VM102.
     """
     print("PLANT_WIPE_SKIP", flush=True)
     key(s, "esc", pause=0.3)
@@ -291,17 +299,18 @@ def plant_wipe_skip(s) -> None:
     time.sleep(0.4)
     type_text(s, "touch /tmp/marvinos-skip-luks-wipe")
     key(s, "ret", pause=0.9)
+    ids = extras_ids_for_profile()
     # Sticky ids + pref in one bash -c (quotes required so -c gets the whole script).
     key(s, "alt", "f2", pause=0.8)
     time.sleep(0.4)
     type_text(
         s,
-        "bash -c 'printf ssh>/tmp/marvinos-extras-ids; printf skip>/tmp/marvinos-luks-wipe.pref; sync'",
+        f"bash -c 'printf %s {ids}>/tmp/marvinos-extras-ids; printf skip>/tmp/marvinos-luks-wipe.pref; sync'",
     )
     key(s, "ret", pause=1.0)
     key(s, "esc", pause=0.3)
     focus_title(s)
-    print("PLANT_WIPE_SKIP_DONE", flush=True)
+    print(f"PLANT_WIPE_SKIP_DONE ids={ids}", flush=True)
 
 
 def main():
@@ -368,9 +377,6 @@ def main():
                     "(Encrypt-off should default wipe off)",
                     flush=True,
                 )
-                raise SystemExit("wipe default not linked to Encrypt (non-LUKS)")
-            if (not NO_LUKS) and ("luks-wipe" in t or "random-wipe" in t):
-                print("WIPE_DEFAULT_OK_LUKS: Summary lists wipe (Encrypt on)", flush=True)
                 raise SystemExit("wipe default not linked to Encrypt (non-LUKS)")
             if (not NO_LUKS) and ("luks-wipe" in t or "random-wipe" in t):
                 print("WIPE_DEFAULT_OK_LUKS: Summary lists wipe (Encrypt on)", flush=True)
@@ -474,8 +480,11 @@ def main():
                     print("EXTRAS_WIPE_CLICKED (LUKS default on → uncheck for e2e)", flush=True)
                 else:
                     print("EXTRAS_WIPE_LEFT_OFF (non-LUKS default)", flush=True)
-                _, png_after = shot(s, f"ex_checked{round_i}")
+                t_after, png_after = shot(s, f"ex_checked{round_i}")
                 save_phase(png_after, "11b_calamares_extras_after.png", overwrite=True)
+                if profile == "headless" and "headless" not in t_after:
+                    print("EXTRAS_HEADLESS_OCR_MISS", flush=True)
+                    raise SystemExit(8)
                 plant_extras_sticky(s, profile)
                 _EXTRAS_DONE = True
             else:

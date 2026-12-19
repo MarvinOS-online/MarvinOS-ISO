@@ -136,12 +136,29 @@ run_iso() {
   echo "==> Done. ISO(s) in out/"
   echo "    primary: $(basename "${uploaded}")"
 
+  echo "==> Splitting ISO into parts under 2 GiB"
+  bash "${ROOT}/scripts/split-iso-parts.sh" "${uploaded}"
+
   # Deploy to Proxmox ISO store (override with MARVINOS_ISO_SCP_TARGET= to disable/change)
   : "${MARVINOS_ISO_SCP_TARGET:=root@10.9.0.54:/var/lib/vz/template/iso/}"
   if [[ -n "${MARVINOS_ISO_SCP_TARGET}" ]]; then
-    local iso_name alias_name remote_host remote_dir
+    local iso_name alias_name remote_host remote_dir iso_bytes remote_avail
     iso_name="$(basename "${uploaded}")"
     alias_name="MarvinOS-${DISTRO_VERSION}-${DEBIAN_SUITE}-${ARCH}.iso"
+    remote_host="${MARVINOS_ISO_SCP_TARGET%%:*}"
+    remote_dir="${MARVINOS_ISO_SCP_TARGET#*:}"
+    remote_dir="${remote_dir%/}"
+    iso_bytes="$(stat -c %s "${uploaded}")"
+    remote_avail="$(ssh -o StrictHostKeyChecking=accept-new "${remote_host}" "df -PB1 $(printf '%q' "${remote_dir}") | awk 'NR==2{print \$4}'")"
+    if [[ "${remote_avail}" -lt $((iso_bytes + 512*1024*1024)) ]]; then
+      echo "==> Proxmox ISO store is short on space; removing the previous MarvinOS ISO first"
+      ssh -o StrictHostKeyChecking=accept-new "${remote_host}" \
+        "ISO_DIR=$(printf '%q' "${remote_dir}") bash -s" <<'REMOTE'
+set -euo pipefail
+cd "${ISO_DIR}"
+rm -f MarvinOS*.iso
+REMOTE
+    fi
     echo "==> Copying new ISO to ${MARVINOS_ISO_SCP_TARGET}"
     scp -o StrictHostKeyChecking=accept-new "${uploaded}" "${MARVINOS_ISO_SCP_TARGET}"
     echo "    uploaded ${iso_name}"
@@ -172,6 +189,23 @@ echo "    remaining:"
 ls -lt MarvinOS*.iso
 REMOTE
   fi
+
+  # GitHub rolling release (split parts — asset limit 2 GiB). Channels:
+  #   main → stable, daily-builds → daily. Set MARVINOS_GH_RELEASE=0 to skip.
+  #   Force channel with MARVINOS_GH_RELEASE_CHANNEL=stable|daily.
+  local gh_branch
+  gh_branch="$(git -C "${ROOT}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+  if [[ "${MARVINOS_GH_RELEASE:-}" == "0" ]]; then
+    echo "==> GitHub release skipped (MARVINOS_GH_RELEASE=0)"
+  elif [[ -n "${MARVINOS_GH_RELEASE_CHANNEL:-}" ]] || [[ "${gh_branch}" == "main" || "${gh_branch}" == "daily-builds" ]]; then
+    if command -v gh >/dev/null 2>&1; then
+      bash "${ROOT}/scripts/publish-github-release.sh" "${uploaded}"
+    else
+      echo "==> GitHub release skipped (gh CLI not installed)"
+    fi
+  else
+    echo "==> GitHub release skipped (branch ${gh_branch}; use main/daily-builds or set MARVINOS_GH_RELEASE_CHANNEL)"
+  fi
 }
 
 run_clean() {
@@ -200,6 +234,7 @@ run_clean() {
     sudo find "${clean_root}/work" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
   fi
   sudo rm -f "${ROOT}/out"/*.iso "${ROOT}/out"/build.log 2>/dev/null || true
+  rm -f "${ROOT}/iso-parts"/*.iso.part* "${ROOT}/iso-parts"/MD5SUMS "${ROOT}/iso-parts"/*.iso 2>/dev/null || true
   if [[ "${clean_root}" != "${ROOT}" ]]; then
     sudo rm -f "${clean_root}/out"/*.iso "${clean_root}/out"/build.log 2>/dev/null || true
   fi

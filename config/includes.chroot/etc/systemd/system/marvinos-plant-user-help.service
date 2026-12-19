@@ -1,0 +1,13 @@
+[Unit]
+Description=Plant MarvinOS user guide under /home for RAG
+After=local-fs.target
+Before=marvinos-indexer.service
+ConditionPathExists=/usr/share/marvinos/help/MarvinOS-User-Guide.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/marvinos-plant-user-help
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

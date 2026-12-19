@@ -66,9 +66,158 @@ bundle_complete() {
   [[ -x "${root}/qdrant/qdrant" || -f "${root}/qdrant/qdrant-x86_64-unknown-linux-musl.tar.gz" ]] || return 1
   [[ "$(find "${root}/vision" -maxdepth 1 -name '*.onnx' 2>/dev/null | wc -l)" -ge 1 ]] || return 1
   [[ -d "${root}/whisper/models--Systran--faster-whisper-small" ]] || return 1
-  [[ "$(find "${root}/nvidia/debs" -maxdepth 1 -name '*.deb' 2>/dev/null | wc -l)" -ge 5 ]] || return 1
+  nvidia_open_debs_complete "${root}/nvidia/debs" || return 1
   [[ -f "${root}/licenses/NVIDIA-Driver-LICENSE.txt" ]] || return 1
   return 0
+}
+
+# Offline nvidia-open needs the NVIDIA package closure, not a handful of meta
+# packages. Missing firmware-nvidia-gsp / libcuda1 left omen with unpacked
+# debs and no kernel module. Pascal build hosts pin the CUDA driver repo at
+# -1, so resolve/download with apt preferences disabled.
+nvidia_open_debs_complete() {
+  local dir="$1"
+  [[ -d "${dir}" ]] || return 1
+  compgen -G "${dir}/nvidia-open_*.deb" >/dev/null 2>&1 || return 1
+  compgen -G "${dir}/nvidia-kernel-open-dkms_*.deb" >/dev/null 2>&1 || return 1
+  if ! compgen -G "${dir}/firmware-nvidia-gsp_*.deb" >/dev/null 2>&1 \
+    && ! compgen -G "${dir}/nvidia-firmware_*.deb" >/dev/null 2>&1; then
+    return 1
+  fi
+  if ! compgen -G "${dir}/nvidia-installer-cleanup_*.deb" >/dev/null 2>&1 \
+    && ! compgen -G "${dir}/nvidia-kernel-support_*.deb" >/dev/null 2>&1; then
+    return 1
+  fi
+  if ! compgen -G "${dir}/libcuda1_*.deb" >/dev/null 2>&1 \
+    && ! compgen -G "${dir}/libnvidia-compute-*.deb" >/dev/null 2>&1; then
+    return 1
+  fi
+  # Debian 550 libopencl conflicts with CUDA nvidia-opencl-icd.
+  if compgen -G "${dir}/nvidia-libopencl1_*.deb" >/dev/null 2>&1 \
+    && compgen -G "${dir}/nvidia-opencl-icd_*.deb" >/dev/null 2>&1; then
+    return 1
+  fi
+  compgen -G "${dir}/libxnvctrl0_*.deb" >/dev/null 2>&1 || return 1
+  # Reject a mixed/old closure such as 590 libs next to a 620 meta package.
+  local open_ver dkms_ver
+  open_ver="$(basename "$(compgen -G "${dir}/nvidia-open_*.deb" | head -n1)")"
+  dkms_ver="$(basename "$(compgen -G "${dir}/nvidia-kernel-open-dkms_*.deb" | head -n1)")"
+  open_ver="${open_ver#nvidia-open_}"
+  open_ver="${open_ver%%_*}"
+  dkms_ver="${dkms_ver#nvidia-kernel-open-dkms_}"
+  dkms_ver="${dkms_ver%%_*}"
+  [[ "${open_ver}" == "${dkms_ver}" ]] || return 1
+  return 0
+}
+
+bundle_complete_except_nvidia() {
+  local root="$1"
+  [[ -d "${root}/pip-wheels" ]] || return 1
+  [[ "$(find "${root}/pip-wheels" -maxdepth 1 -name '*.whl' 2>/dev/null | wc -l)" -ge 10 ]] || return 1
+  [[ -n "$(find "${root}/pip-wheels" -maxdepth 1 -name 'setuptools-*.whl' 2>/dev/null | head -n1)" ]] || return 1
+  if [[ -f "${root}/ollama/ollama-linux-amd64.tar.zst" \
+     || -f "${root}/ollama/ollama-linux-amd64.tgz" \
+     || -f "${root}/ollama/ollama-linux-amd64.tar.gz" ]]; then
+    :
+  elif [[ -x "${root}/ollama/bin/ollama" && -x "${root}/ollama/lib/ollama/llama-server" ]]; then
+    :
+  else
+    return 1
+  fi
+  [[ -d "${root}/ollama/models/blobs" ]] || return 1
+  [[ -x "${root}/qdrant/qdrant" || -f "${root}/qdrant/qdrant-x86_64-unknown-linux-musl.tar.gz" ]] || return 1
+  [[ "$(find "${root}/vision" -maxdepth 1 -name '*.onnx' 2>/dev/null | wc -l)" -ge 1 ]] || return 1
+  [[ -d "${root}/whisper/models--Systran--faster-whisper-small" ]] || return 1
+  [[ -f "${root}/licenses/NVIDIA-Driver-LICENSE.txt" ]] || return 1
+  return 0
+}
+
+stage_nvidia_open_debs() {
+  local dest="$1"
+  local empty_prefs pages pages_off pkg
+  mkdir -p "${dest}"
+  empty_prefs="$(mktemp -d /tmp/marvinos-apt-prefs-XXXXXX)"
+  pages="/etc/apt/sources.list.d/marvinos-aifs.list"
+  pages_off=""
+  (
+    set -euo pipefail
+    cd "${dest}"
+    if [[ ! -f cuda-keyring_1.1-1_all.deb ]]; then
+      curl -fsSL -o cuda-keyring_1.1-1_all.deb \
+        "https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/cuda-keyring_1.1-1_all.deb" \
+        || curl -fsSL -o cuda-keyring_1.1-1_all.deb \
+        "https://developer.download.nvidia.com/compute/cuda/repos/debian12/x86_64/cuda-keyring_1.1-1_all.deb"
+    fi
+    sudo dpkg -i "./cuda-keyring_1.1-1_all.deb"
+    if [[ -f "${pages}" ]]; then
+      pages_off="${pages}.marvinos-stage-off"
+      sudo mv -f "${pages}" "${pages_off}"
+    fi
+    upd=0
+    sudo apt-get update -qq || upd=$?
+    if [[ -n "${pages_off}" && -f "${pages_off}" ]]; then
+      sudo mv -f "${pages_off}" "${pages}"
+    fi
+    [[ "${upd}" -eq 0 ]] || exit "${upd}"
+    mapfile -t NV_PKGS < <(
+      apt-cache -o Dir::Etc::Preferences=/dev/null \
+        -o Dir::Etc::PreferencesParts="${empty_prefs}" \
+        depends --recurse --no-recommends --no-suggests \
+        --no-conflicts --no-breaks --no-replaces --no-enhances nvidia-open \
+        | awk '/^[A-Za-z0-9][A-Za-z0-9+._-]*$/ { print $1 }' \
+        | sort -u
+    )
+    if ((${#NV_PKGS[@]} == 0)); then
+      echo "    ERROR: could not resolve nvidia-open dependency closure" >&2
+      exit 1
+    fi
+    cuda_idx="$(mktemp /tmp/marvinos-cuda-pkgs-XXXXXX)"
+    curl -fsSL -o "${cuda_idx}" \
+      "https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/Packages" \
+      || curl -fsSL -o "${cuda_idx}" \
+      "https://developer.download.nvidia.com/compute/cuda/repos/debian12/x86_64/Packages"
+    declare -A CUDA_VER=()
+    pkg_name=""
+    pkg_ver=""
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+      case "${line}" in
+        Package:\ *) pkg_name="${line#Package: }" ;;
+        Version:\ *)
+          pkg_ver="${line#Version: }"
+          if [[ -n "${pkg_name}" ]]; then
+            if [[ -z "${CUDA_VER[${pkg_name}]:-}" ]] \
+              || dpkg --compare-versions "${pkg_ver}" gt "${CUDA_VER[${pkg_name}]}"; then
+              CUDA_VER["${pkg_name}"]="${pkg_ver}"
+            fi
+          fi
+          ;;
+        "") pkg_name=""; pkg_ver="" ;;
+      esac
+    done <"${cuda_idx}"
+    rm -f "${cuda_idx}"
+    for pkg in "${NV_PKGS[@]}"; do
+      if [[ -n "${CUDA_VER[${pkg}]:-}" ]]; then
+        # Keep Debian's already-installed dkms; CUDA's newer dkms is optional.
+        [[ "${pkg}" == "dkms" ]] && continue
+        apt-get -o Dir::Etc::Preferences=/dev/null \
+          -o Dir::Etc::PreferencesParts="${empty_prefs}" \
+          download "${pkg}=${CUDA_VER[${pkg}]}"
+      elif [[ "${pkg}" == "nvidia-installer-cleanup" ]]; then
+        apt-get -o Dir::Etc::Preferences=/dev/null \
+          -o Dir::Etc::PreferencesParts="${empty_prefs}" \
+          download "${pkg}"
+      fi
+    done
+  )
+  rm -rf "${empty_prefs}"
+  if ! nvidia_open_debs_complete "${dest}"; then
+    echo "    ERROR: nvidia/debs is missing the nvidia-open closure" >&2
+    echo "    need nvidia-open, nvidia-kernel-open-dkms, firmware-nvidia-gsp/nvidia-firmware," >&2
+    echo "    nvidia-installer-cleanup or nvidia-kernel-support, and libcuda1/libnvidia-compute" >&2
+    ls -1 "${dest}" >&2 || true
+    return 1
+  fi
+  echo "    nvidia/debs: $(ls "${dest}" 2>/dev/null | wc -l) files ($(du -sh "${dest}" 2>/dev/null | cut -f1))"
 }
 
 if [[ "${MARVINOS_OFFLINE_FORCE:-0}" != "1" ]] && bundle_complete "${OUT}" && bundle_complete "${BINARY_OUT}"; then
@@ -89,6 +238,23 @@ if [[ "${MARVINOS_OFFLINE_FORCE:-0}" != "1" ]] && bundle_complete "${OUT}" && bu
   [[ -f "${OUT}/licenses/AS-IS.txt" ]] && cp -f "${OUT}/licenses/AS-IS.txt" "${EULA_BASE}/marvinos-asis/LICENSE"
   mkdir -p "${ROOT}/config/includes.chroot/usr/share/marvinos/licenses"
   cp -a "${OUT}/licenses/." "${ROOT}/config/includes.chroot/usr/share/marvinos/licenses/" 2>/dev/null || true
+  echo "==> Offline bundle ready: $(du -sh "${BINARY_OUT}" | cut -f1)"
+  exit 0
+fi
+
+# Keep the 10G+ model/runtime plant when only the NVIDIA deb closure is stale.
+if [[ "${MARVINOS_OFFLINE_FORCE:-0}" != "1" ]] \
+  && bundle_complete_except_nvidia "${OUT}" \
+  && bundle_complete_except_nvidia "${BINARY_OUT}"; then
+  echo "==> Refreshing incomplete nvidia/debs without restaging the full offline bundle"
+  if [[ "${MARVINOS_OFFLINE_SKIP_NVIDIA_OPEN:-0}" != "1" ]]; then
+    rm -rf "${OUT}/nvidia/debs"
+    mkdir -p "${OUT}/nvidia/debs"
+    stage_nvidia_open_debs "${OUT}/nvidia/debs"
+  fi
+  mkdir -p "${BINARY_OUT}/nvidia/debs"
+  rm -rf "${BINARY_OUT}/nvidia/debs"
+  cp -a "${OUT}/nvidia/debs" "${BINARY_OUT}/nvidia/debs"
   echo "==> Offline bundle ready: $(du -sh "${BINARY_OUT}" | cut -f1)"
   exit 0
 fi
@@ -170,73 +336,10 @@ EOF
   echo "    CUDA redistributable EULA (summary stub) staged"
 fi
 
-# nvidia-open debs (Turing+ path) — full closure via CUDA apt repo (or curl Packages)
+# nvidia-open debs (Turing+ path) — NVIDIA package closure via the CUDA apt repo.
 if [[ "${MARVINOS_OFFLINE_SKIP_NVIDIA_OPEN:-0}" != "1" ]]; then
   echo "    fetching CUDA keyring + nvidia-open dependency debs"
-  (
-    set +e
-    cd "${OUT}/nvidia/debs"
-    curl -fsSL -o cuda-keyring_1.1-1_all.deb \
-      "https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/cuda-keyring_1.1-1_all.deb" \
-      || curl -fsSL -o cuda-keyring_1.1-1_all.deb \
-      "https://developer.download.nvidia.com/compute/cuda/repos/debian12/x86_64/cuda-keyring_1.1-1_all.deb" \
-      || true
-    if [[ -f cuda-keyring_1.1-1_all.deb ]]; then
-      sudo dpkg -i "./cuda-keyring_1.1-1_all.deb" >/dev/null 2>&1 || true
-      sudo apt-get update -qq >/dev/null 2>&1 || true
-    fi
-    # CUDA repo packages often have Pin-Priority -1 → Candidate:(none). Force versions.
-    mapfile -t NV_PKGS < <(
-      apt-cache madison nvidia-open 2>/dev/null | awk '{print $1"="$3}' | head -1
-      for p in nvidia-open nvidia-driver nvidia-kernel-open-dkms nvidia-kernel-dkms \
-        nvidia-driver-cuda nvidia-utils libnvidia-gl libnvidia-compute \
-        libnvidia-encode libnvidia-decode libnvidia-fbc1 libnvidia-cfg1 \
-        libnvidia-ml1 libnvidia-egl-wayland1 libnvidia-gpucomp \
-        nvidia-firmware xserver-xorg-video-nvidia nvidia-modprobe \
-        nvidia-persistenced nvidia-settings cuda-keyring; do
-        apt-cache madison "$p" 2>/dev/null | awk -v p="$p" 'NR==1 {print p"="$3}'
-      done
-    )
-    # shellcheck disable=SC2086
-    if ((${#NV_PKGS[@]})); then
-      apt-get download ${NV_PKGS[*]} 2>/dev/null || true
-    fi
-    # Recursive depends (best-effort)
-    if command -v apt-rdepends >/dev/null 2>&1; then
-      deps="$(apt-rdepends nvidia-open 2>/dev/null | grep -E '^[a-zA-Z0-9][a-zA-Z0-9+._-]+$' | tr '\n' ' ')"
-      # shellcheck disable=SC2086
-      [[ -n "${deps}" ]] && apt-get download ${deps} 2>/dev/null || true
-    fi
-    # Fallback: scrape CUDA repo Packages for nvidia-open_* and sibling debs
-    if [[ "$(find . -maxdepth 1 -name 'nvidia-open_*.deb' | wc -l)" -eq 0 ]]; then
-      for suite in debian13 debian12; do
-        base="https://developer.download.nvidia.com/compute/cuda/repos/${suite}/x86_64"
-        pkgs_idx="$(mktemp)"
-        if curl -fsSL -o "${pkgs_idx}" "${base}/Packages" || curl -fsSL -o "${pkgs_idx}" "${base}/Packages.gz"; then
-          if file "${pkgs_idx}" | grep -qi gzip; then
-            gzip -dc "${pkgs_idx}" >"${pkgs_idx}.txt" 2>/dev/null || true
-            mv -f "${pkgs_idx}.txt" "${pkgs_idx}" 2>/dev/null || true
-          fi
-          # Download every Filename under Package: nvidia-* (bounded)
-          awk -v base="${base}" '
-            /^Package: / {pkg=$2}
-            /^Filename: / {
-              if (pkg ~ /^nvidia/ || pkg ~ /^libnvidia/ || pkg == "cuda-keyring") {
-                print base "/" $2
-              }
-            }
-          ' "${pkgs_idx}" | sort -u | head -n 80 | while read -r url; do
-            bn="$(basename "${url}")"
-            [[ -f "${bn}" ]] && continue
-            curl -fsSL -o "${bn}.part" "${url}" && mv -f "${bn}.part" "${bn}" || rm -f "${bn}.part"
-          done
-          rm -f "${pkgs_idx}"
-          break
-        fi
-      done
-    fi
-  ) || true
-  echo "    nvidia/debs: $(ls "${OUT}/nvidia/debs" 2>/dev/null | wc -l) files ($(du -sh "${OUT}/nvidia/debs" 2>/dev/null | cut -f1))"
+  stage_nvidia_open_debs "${OUT}/nvidia/debs"
 fi
 
 # --- Ollama full runtime (bin + lib/ollama/llama-server) ---

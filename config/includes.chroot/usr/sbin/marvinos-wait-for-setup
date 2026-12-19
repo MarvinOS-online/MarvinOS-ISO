@@ -16,6 +16,10 @@ LOG=/var/log/marvinos-wait-for-setup.log
 console_msg() {
   local text="$1"
   printf '%s\n' "[$(date -Is)] ${text}" >>"${LOG}" 2>/dev/null || true
+  # The MOK password screen clears tty1. Do not write progress over it.
+  if [ -f /run/marvinos-mok-screen ]; then
+    return 0
+  fi
   printf '%s\n' "MarvinOS: ${text}" >/dev/console 2>/dev/null || true
   for t in /dev/tty1 /dev/tty0; do
     [ -w "${t}" ] || continue
@@ -41,7 +45,7 @@ console_msg "holding login — waiting for auto-setup (first/second reboot). Kee
 
 deadline=$((SECONDS + 7200))
 last_report=0
-while [ "${SECONDS}" -lt "${deadline}" ]; do
+while true; do
   if [ -f "${MARKER}" ]; then
     console_msg "setup-completed — releasing login. Safe to remove install media."
     exit 0
@@ -52,8 +56,19 @@ while [ "${SECONDS}" -lt "${deadline}" ]; do
   fi
 
   active=0
-  systemctl is-active --quiet marvinos-setup-firstboot.service 2>/dev/null && active=1
+  # RemainAfterExit=yes leaves the oneshot "active" after it finishes.
+  # Only a still-running start should hold the login screen.
+  firstboot_state="$(systemctl show -p SubState --value marvinos-setup-firstboot.service 2>/dev/null || true)"
+  case "${firstboot_state}" in
+    running|start|start-pre|start-post) active=1 ;;
+  esac
   phase="$(cat "${PHASE}" 2>/dev/null || true)"
+
+  # Firstboot can wait indefinitely for Enter on the MOK text screen. Do not
+  # time out while that oneshot is still running.
+  if [ "${active}" -eq 0 ] && [ "${SECONDS}" -ge "${deadline}" ]; then
+    break
+  fi
 
   # Still working: oneshot active, or phase present while firstboot is (or was)
   # recently running. A stale phase with inactive firstboot used to hold login
