@@ -60,8 +60,7 @@ Followable docs with screenshots:
 | Location | Path |
 |---|---|
 | **After build (this tree)** | `out/MarvinOS-*.iso` — also `out/MarvinOS-latest.iso` → current stamped file |
-| **Proxmox ISO store (lab upload)** | `/var/lib/vz/template/iso/MarvinOS-latest.iso` (`MARVINOS_ISO_SCP_TARGET`, default `root@10.9.0.54:…`) |
-| **johnvm torrent share** | `/home/loki/torrent-share/` |
+
 
 ```bash
 ./build.sh clean && ./build.sh iso   # writes out/ and scps to Proxmox
