@@ -17,11 +17,7 @@ SHA256, torrent files, and the GitHub split parts:
 | **`.torrent`** | [download](https://github.com/MarvinOS-online/MarvinOS-ISO/raw/main/docs/torrents/MarvinOS-0.1-trixie-amd64-20261219-151941.iso.torrent) · [`docs/torrents/…151941.iso.torrent`](docs/torrents/MarvinOS-0.1-trixie-amd64-20261219-151941.iso.torrent) |
 | **GitHub stable release** | https://github.com/MarvinOS-online/MarvinOS-ISO/releases/tag/stable |
 
-**Magnet:**
-
-```text
-magnet:?xt=urn:btih:2a3905a45695cac2dffb11938ca11c1d1e0ae118&dn=MarvinOS-0.1-trixie-amd64-20261219-151941.iso&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.tracker.cl%3A1337%2Fannounce&tr=udp%3A%2F%2Ftracker.openbittorrent.com%3A6969%2Fannounce
-```
+**Magnet:** [magnet:?xt=urn:btih:2a3905a45695cac2dffb11938ca11c1d1e0ae118&dn=MarvinOS-0.1-trixie-amd64-20261219-151941.iso&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.tracker.cl%3A1337%2Fannounce&tr=udp%3A%2F%2Ftracker.openbittorrent.com%3A6969%2Fannounce](https://marvinos-online.github.io/MarvinOS-ISO/open-iso-magnet.html)
 
 After the download finishes:
 

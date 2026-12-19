@@ -25,11 +25,7 @@ torrent available. Internet peers need **TCP/UDP 51413** forwarded to
 Repo copy:
 [`docs/torrents/MarvinOS-0.1-trixie-amd64-20261219-151941.iso.torrent`](torrents/MarvinOS-0.1-trixie-amd64-20261219-151941.iso.torrent)
 
-**ISO magnet:**
-
-```text
-magnet:?xt=urn:btih:2a3905a45695cac2dffb11938ca11c1d1e0ae118&dn=MarvinOS-0.1-trixie-amd64-20261219-151941.iso&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.tracker.cl%3A1337%2Fannounce&tr=udp%3A%2F%2Ftracker.openbittorrent.com%3A6969%2Fannounce
-```
+**ISO magnet:** [magnet:?xt=urn:btih:2a3905a45695cac2dffb11938ca11c1d1e0ae118&dn=MarvinOS-0.1-trixie-amd64-20261219-151941.iso&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.tracker.cl%3A1337%2Fannounce&tr=udp%3A%2F%2Ftracker.openbittorrent.com%3A6969%2Fannounce](https://marvinos-online.github.io/MarvinOS-ISO/open-iso-magnet.html)
 
 **SHA256SUMS `.torrent`:**
 [docs/torrents/SHA256SUMS.torrent](https://github.com/MarvinOS-online/MarvinOS-ISO/raw/main/docs/torrents/SHA256SUMS.torrent)
