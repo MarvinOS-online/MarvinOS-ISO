@@ -62,11 +62,7 @@ Followable docs with screenshots:
 | **After build (this tree)** | `out/MarvinOS-*.iso` — also `out/MarvinOS-latest.iso` → current stamped file |
 
 
-```bash
-./build.sh clean && ./build.sh iso   # writes out/ and scps to Proxmox
-./scripts/publish-iso-torrent-share.sh   # seed the new ISO from johnvm
-ls -lh out/MarvinOS-*.iso
-```
+
 
 ## Branches
 
