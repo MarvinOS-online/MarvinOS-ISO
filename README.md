@@ -29,8 +29,6 @@ echo 'ed131644fe86a076789412793f80c2dadf87fe30b5a2f066d02fef4f806e2469  MarvinOS
 
 `SHA256SUMS` is also seeded
 ([torrent](https://github.com/MarvinOS-online/MarvinOS-ISO/raw/main/docs/torrents/SHA256SUMS.torrent)).
-johnvm must stay online to seed. Internet peers need TCP/UDP **51413** forwarded
-to `10.9.0.185`.
 
 The whole image is **gitignored** (this ISO is ~19 GB). The GitHub stable
 release publishes the same image as parts under 2 GiB:
@@ -45,8 +43,6 @@ sha256sum -c SHA256SUMS
 **Stack + apt updates:** [MarvinOS-online/MarvinOS-AIFS](https://github.com/MarvinOS-online/MarvinOS-AIFS)  
   → `https://marvinos-online.github.io/MarvinOS-AIFS/`
 
-Agent notes: [AGENTS.md](AGENTS.md).
-
 ## Install and join a fleet
 
 Followable docs with screenshots:
@@ -54,41 +50,3 @@ Followable docs with screenshots:
 - [Install MarvinOS](docs/user/Install-MarvinOS.md)
 - [Join a MarvinOS fleet](docs/user/Join-MarvinOS-Fleet.md)
 - [MarvinOS User Guide](docs/user/MarvinOS-User-Guide.md)
-
-## Where else is the ISO?
-
-| Location | Path |
-|---|---|
-| **After build (this tree)** | `out/MarvinOS-*.iso` — also `out/MarvinOS-latest.iso` → current stamped file |
-
-
-
-
-## Branches
-
-| Branch | Purpose |
-|---|---|
-| `main` | Stable installer train |
-| `daily-builds` | Rolling / experimental builds |
-
-After a successful ISO build, and after every push to `main` or `master`,
-publish/seed the ISO on the johnvm torrent share (see
-`.cursor/skills/marvinos-torrent-iso-publish/SKILL.md`).
-
-## Offline plant (not in git)
-
-`vendor/offline/` and `config/includes.binary/marvinos-offline/` are **gitignored**
-(~17 GB). Stage locally:
-
-```bash
-MARVINOS_OFFLINE_FORCE=1 ./scripts/stage-offline-bundle.sh
-```
-
-Ollama must be a **full runtime** (`lib/ollama/llama-server` and/or
-`ollama-linux-amd64.tar.zst`) — see umbrella `RELEASES.md` schema
-`ollama-full-runtime-1`.
-
-## Build
-
-See `scripts/prepare-installer.sh` / `build.sh` and `config.env`
-(`MARVINOS_AIFS_RELEASE_TAG` pin).

@@ -23,5 +23,8 @@ iso-parts/*.iso
 vendor/offline/
 config/includes.binary/marvinos-offline/
 
+# Lab reports (hosts, paths, and private test notes)
+docs/reports/
+
 __pycache__/
 *.pyc

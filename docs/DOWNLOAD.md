@@ -15,10 +15,6 @@ split parts from the GitHub stable release and reassemble them.
 
 ## BitTorrent
 
-The public copy is seeded from **johnvm**. Keep johnvm online while you want the
-torrent available. Internet peers need **TCP/UDP 51413** forwarded to
-`10.9.0.185`.
-
 **ISO `.torrent`:**
 [docs/torrents/MarvinOS-0.1-trixie-amd64-20261219-151941.iso.torrent](https://github.com/MarvinOS-online/MarvinOS-ISO/raw/main/docs/torrents/MarvinOS-0.1-trixie-amd64-20261219-151941.iso.torrent)
 
@@ -77,30 +73,3 @@ sha256sum -c SHA256SUMS
 The release `SHA256SUMS` names the reassembled file `MarvinOS-latest.iso`.
 That file is the same image as
 `MarvinOS-0.1-trixie-amd64-20261219-151941.iso`.
-
-## Local build parts
-
-A local `./build.sh iso` also writes parts smaller than 2 GiB into
-[`iso-parts/`](../iso-parts/). Those part files stay on the build machine.
-The repo keeps the assemble scripts:
-
-```bash
-cd iso-parts
-./assemble-marvinos-iso.sh
-```
-
-```powershell
-cd iso-parts
-powershell -ExecutionPolicy Bypass -File .\assemble-marvinos-iso.ps1
-```
-
-Both scripts check the MD5 of every part and of the reassembled ISO.
-
-## Lab copies
-
-| Location | Path |
-|---|---|
-| Build tree | `out/MarvinOS-*.iso` / `out/MarvinOS-latest.iso` |
-| Proxmox | `/var/lib/vz/template/iso/MarvinOS-latest.iso` |
-| johnvm data | `/home/loki/torrent-share/` |
-| johnvm torrents | `/home/loki/torrents/` |

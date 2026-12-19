@@ -4,16 +4,9 @@ A fleet is a group of MarvinOS machines that can search each other’s indexed
 files. One **thick** machine (full provider, NVIDIA GPU with enough VRAM)
 creates the fleet. Other machines **join** it.
 
-Screenshots below are from a three-machine lab:
-
-| Machine | Role | Address in the screenshots |
-|---|---|---|
-| `p100` | thick provider | `10.9.0.161` |
-| `thin` | thin desktop | `10.9.0.128` |
-| `headless` | thin, no desktop | `10.9.0.131` |
-
-Your host names and addresses will differ. Finish install and first-boot setup
-on every machine first: [Install MarvinOS](Install-MarvinOS.md).
+Your host names and addresses will differ. Finish install and first-boot
+setup on every machine first:
+[Install MarvinOS](Install-MarvinOS.md).
 
 ## Before you start
 
@@ -42,7 +35,7 @@ Invite codes expire. Create the invite, then join within the printed lifetime
 On the full provider:
 
 ```bash
-sudo marvinos-peer fleet init --name p100 --host 10.9.0.161
+sudo marvinos-peer fleet init --name thick-host --host <thick-lan-ip>
 sudo marvinos-peer fleet status
 ```
 
@@ -76,7 +69,7 @@ sudo marvinos-peer fleet root unlock --key /root/marvinos-fleet-root.key
 Create one invite per machine. Thin desktop or thin headless:
 
 ```bash
-sudo marvinos-peer fleet invite --name thin --role thin --host 10.9.0.161 --ttl 1800
+sudo marvinos-peer fleet invite --name thin --role thin --host <thick-lan-ip> --ttl 1800
 ```
 
 The command prints a one-time code, the provider certificate fingerprint, and
@@ -84,7 +77,7 @@ the exact join line to run on the other machine.
 
 Copy that join line. You will need:
 
-- the thick host URL, for example `https://10.9.0.161:8443`
+- the thick host URL, for example `https://<thick-lan-ip>:8443`
 - the invite code, for example `MVO-WCY8-6H86`
 - `--role thin`
 - `--fingerprint` followed by the SHA-256 printed by invite
@@ -94,7 +87,7 @@ Copy that join line. You will need:
 On the joining machine, paste the line from invite. Example:
 
 ```bash
-sudo marvinos-peer fleet join https://10.9.0.161:8443 --code MVO-WCY8-6H86 --role thin --fingerprint 095afb5c00016b6c52fe880b89ea47dc82142722bf09de6bfcf314539d917339
+sudo marvinos-peer fleet join https://<thick-lan-ip>:8443 --code MVO-WCY8-6H86 --role thin --fingerprint 095afb5c00016b6c52fe880b89ea47dc82142722bf09de6bfcf314539d917339
 ```
 
 Use the code and fingerprint from **your** invite. Codes work once.
@@ -132,7 +125,7 @@ header says **Index idle**.
 4. Click **Search**.
 
 A hit from another machine is labeled with that host name, for example
-`[p100]`.
+`[thick-host]`.
 
 **Open on host** opens the file on the machine that owns it.
 
@@ -157,7 +150,7 @@ sudo chown root:marvinos /etc/marvinos/fleet /etc/marvinos/fleet/ca.key /etc/mar
 sudo chmod 2770 /etc/marvinos/fleet
 sudo chmod 660 /etc/marvinos/fleet/ca.key /etc/marvinos/peers.json
 sudo systemctl restart marvinos-peer-gateway.service
-sudo marvinos-peer fleet invite --name thin --role thin --host 10.9.0.161
+sudo marvinos-peer fleet invite --name thin --role thin --host <thick-lan-ip>
 ```
 
 Then join again with the new code and fingerprint.

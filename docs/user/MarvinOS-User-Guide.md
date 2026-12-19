@@ -206,7 +206,7 @@ Change that under the menu **Sound effects…**. Default volume is 75%.
 ### Wake word / always listen
 
 Default wake word is this computer’s hostname at first run (for example `marvin`
-or `blackbox`). It does not change later if you rename the host.
+or `office-pc`). It does not change later if you rename the host.
 
 - Turn on **Listen for wake word**
 - Say the wake word, wait for the beep, then speak the question
