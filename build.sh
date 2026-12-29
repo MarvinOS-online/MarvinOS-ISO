@@ -21,7 +21,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${ROOT}"
 # Real project tree (before any space-safe bind-mount re-exec). Used so
-# prepare-installer can still find ../fitlab-core-main/dist for the .deb.
+# prepare-installer can still find ../MarvinOS-AIFS/dist for the .deb.
 : "${MARVINOS_PROJECT_ROOT:=${ROOT}}"
 export MARVINOS_PROJECT_ROOT
 

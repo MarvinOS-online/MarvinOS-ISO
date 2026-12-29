@@ -34,6 +34,8 @@ gnome-browser-connector
 gnome-software
 gnome-software-plugin-deb
 gnome-software-plugin-flatpak
+gnome-firmware
+pkexec
 chromium
 network-manager
 network-manager-gnome

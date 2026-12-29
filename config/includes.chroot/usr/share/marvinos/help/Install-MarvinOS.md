@@ -24,8 +24,14 @@ Download and checksum the ISO first: [DOWNLOAD.md](https://github.com/MarvinOS-o
 2. Boot that media. If the firmware shows a boot menu, pick the USB or DVD.
 3. On the MarvinOS boot menu, leave **MarvinOS Installer (amd64)** selected and
    press Enter. The menu waits until you do.
+4. To restore a client from a snapshot instead of installing, choose
+   **MarvinOS Rescue (amd64)** and press Enter.
 
-The live desktop opens the installer by itself.
+The live desktop opens the installer by itself. Rescue opens a window that
+asks for the disk passphrase, lists snapshots, and restores the one you pick.
+After a restore, reboot into the restored system.
+
+You can also start **MarvinOS Rescue** from the live desktop.
 
 ## 2. Welcome
 
@@ -95,9 +101,13 @@ Leave **Full Graphical Desktop** checked for a normal PC.
 |---|---|---|
 | Full Graphical Desktop | on | You want GNOME, Chromium, Flatpak, and Snap |
 | Headless | off | The machine should have no desktop. SSH is forced on |
-| OpenSSH server (+ fail2ban) | off on desktop | You want to log in over the network |
+| OpenSSH server (+ fail2ban) | off on desktop | You want to log in over the local network |
 | Random-wipe disk before encrypt | on when Encrypt is on | You want the disk overwritten first. This is slow |
 | Passwordless sudo | off | Leave this off unless you are in a throwaway lab |
+
+After install, the firewall keeps the Web Console (8444) and peer gateway
+(8443) on the local network. SSH stays closed unless you checked OpenSSH or
+installed headless. Do not publish those ports on the public internet.
 
 For a headless machine, check **Headless**. The live installer itself stays
 graphical until the reboot.
@@ -157,6 +167,9 @@ A headless install shows a text console instead of GNOME:
 
 Remove the install USB or DVD only after login is available and setup has
 finished.
+
+Firmware updates, if you want them, are a later step when the machine is
+online. They are not part of first-boot setup.
 
 To put several MarvinOS machines on one fleet, continue with
 [Join a MarvinOS fleet](Join-MarvinOS-Fleet.md).

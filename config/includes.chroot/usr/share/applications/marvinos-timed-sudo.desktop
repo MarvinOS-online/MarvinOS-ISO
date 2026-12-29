@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=MarvinOS Timed Sudo
+Comment=Grant or revoke temporary passwordless sudo
+Exec=marvinos-timed-sudo-ui
+Icon=marvinos-logo
+Terminal=false
+Categories=System;Settings;
+StartupNotify=true

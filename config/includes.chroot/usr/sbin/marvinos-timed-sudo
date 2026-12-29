@@ -1,0 +1,136 @@
+#!/bin/bash
+# Day-2 timed passwordless sudo. Separate from the permanent install extra.
+set -euo pipefail
+
+SUDOERS=/etc/sudoers.d/marvinos-timed-sudo
+STATE=/var/lib/marvinos/timed-sudo.state
+LOG=/var/log/marvinos/timed-sudo.log
+UNIT=marvinos-timed-sudo-expire.timer
+
+usage() {
+  cat <<'EOF'
+Usage: marvinos-timed-sudo <command>
+
+  status
+  grant 15m|1h|reboot [user]
+  revoke
+  expire-boot          Revoke any timed grant (boot / timer)
+EOF
+}
+
+log() {
+  mkdir -p /var/log/marvinos /var/lib/marvinos
+  printf '%s %s\n' "$(date -Is)" "$*" >>"$LOG"
+}
+
+need_root() {
+  if [[ "$(id -u)" -ne 0 ]]; then
+    echo "marvinos-timed-sudo: root required" >&2
+    exit 1
+  fi
+}
+
+target_user() {
+  local u="${1:-}"
+  if [[ -z "$u" ]]; then
+    u="${SUDO_USER:-}"
+  fi
+  if [[ -z "$u" || "$u" == "root" ]]; then
+    u="$(awk -F: '$3>=1000 && $1!="nobody" {print $1; exit}' /etc/passwd 2>/dev/null || true)"
+  fi
+  if [[ -z "$u" || "$u" == "root" ]]; then
+    echo "marvinos-timed-sudo: no install user" >&2
+    exit 1
+  fi
+  printf '%s\n' "$u"
+}
+
+stop_timer() {
+  systemctl stop "$UNIT" 2>/dev/null || true
+  systemctl reset-failed "$UNIT" 2>/dev/null || true
+}
+
+revoke_grant() {
+  local why="${1:-revoke}"
+  stop_timer
+  rm -f "$SUDOERS" "$STATE"
+  log "$why"
+}
+
+write_grant() {
+  local user="$1" duration="$2"
+  mkdir -p /etc/sudoers.d /var/lib/marvinos
+  printf '# MarvinOS timed passwordless sudo (%s)\n%s ALL=(ALL:ALL) NOPASSWD:ALL\n' \
+    "$duration" "$user" >"$SUDOERS"
+  chmod 440 "$SUDOERS"
+  visudo -cf "$SUDOERS" >/dev/null
+  printf 'user=%s\nduration=%s\nstarted=%s\n' "$user" "$duration" "$(date -Is)" >"$STATE"
+}
+
+cmd_status() {
+  if [[ -f "$SUDOERS" && -f "$STATE" ]]; then
+    echo "active=yes"
+    cat "$STATE"
+    local next
+    next="$(systemctl show -p NextElapseUSecRealtime --value marvinos-timed-sudo-expire.timer 2>/dev/null || true)"
+    if [[ -n "$next" && "$next" != "n/a" && "$next" != "0" ]]; then
+      echo "expires=$next"
+    elif grep -q '^duration=reboot$' "$STATE" 2>/dev/null; then
+      echo "expires=reboot"
+    fi
+  else
+    echo "active=no"
+  fi
+  if [[ -f /etc/sudoers.d/marvinos-nopasswd ]]; then
+    echo "permanent_extra=yes"
+  else
+    echo "permanent_extra=no"
+  fi
+}
+
+cmd_grant() {
+  local duration="${1:-}" user
+  case "$duration" in
+    15m|1h|reboot) ;;
+    *) usage; exit 2 ;;
+  esac
+  user="$(target_user "${2:-}")"
+  write_grant "$user" "$duration"
+  stop_timer
+  if [[ "$duration" == "15m" ]]; then
+    systemd-run --unit=marvinos-timed-sudo-expire --on-active=15min \
+      /usr/sbin/marvinos-timed-sudo revoke >/dev/null
+  elif [[ "$duration" == "1h" ]]; then
+    systemd-run --unit=marvinos-timed-sudo-expire --on-active=1h \
+      /usr/sbin/marvinos-timed-sudo revoke >/dev/null
+  fi
+  log "grant user=$user duration=$duration"
+  echo "Timed passwordless sudo granted to $user for $duration."
+  echo "This is insecure. Revoke with: sudo marvinos-timed-sudo revoke"
+}
+
+cmd="${1:-status}"
+shift || true
+case "$cmd" in
+  help|-h|--help) usage ;;
+  status) cmd_status ;;
+  grant)
+    need_root
+    cmd_grant "$@"
+    ;;
+  revoke)
+    need_root
+    revoke_grant revoke
+    echo "Timed passwordless sudo revoked."
+    ;;
+  expire-boot)
+    need_root
+    if [[ -f "$SUDOERS" || -f "$STATE" ]]; then
+      revoke_grant expire-boot
+    fi
+    ;;
+  *)
+    usage
+    exit 2
+    ;;
+esac

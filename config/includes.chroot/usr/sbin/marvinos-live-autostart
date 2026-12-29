@@ -1,0 +1,27 @@
+#!/bin/sh
+# Live-session autostart: installer by default, snapshot rescue when
+# the kernel cmdline has marvinos.rescue=1.
+set -eu
+
+mode="${1:-installer}"
+
+grep -qs 'boot=live' /proc/cmdline 2>/dev/null || exit 0
+
+is_rescue() {
+  grep -Eq '(^|[[:space:]])marvinos\.rescue(=1)?([[:space:]]|$)' /proc/cmdline
+}
+
+case "$mode" in
+  rescue)
+    is_rescue || exit 0
+    exec marvinos-rescue
+    ;;
+  installer)
+    is_rescue && exit 0
+    exec calamares-install-marvinos
+    ;;
+  *)
+    echo "usage: marvinos-live-autostart installer|rescue" >&2
+    exit 2
+    ;;
+esac

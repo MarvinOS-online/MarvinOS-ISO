@@ -20,5 +20,5 @@ Play **only** when:
 Do **not** play Roboto while you are still iterating, recovering, or “stuck but
 still trying.” If you can continue, continue silently (brief status updates OK).
 
-Setup-program defects: append to `../fitlab-core-main/AGENTS.md`; play Roboto
+Setup-program defects: append to `../MarvinOS-AIFS/AGENTS.md`; play Roboto
 only if you must stop and wait on the user or the other agent’s reply.

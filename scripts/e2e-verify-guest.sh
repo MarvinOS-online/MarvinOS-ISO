@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Assert installed MarvinOS guest health over SSH.
-# Mirrors AGENTS.md "Post-install health checks" (A–H) — keep in sync.
+# Mirrors AGENTS.md "Post-install health checks" (A–J) — keep in sync.
 set -euo pipefail
 
 HOST="${E2E_GUEST_HOST:-10.9.0.153}"
@@ -116,6 +116,19 @@ echo "INITRD_CRYPTTAB_ACTIVE=${_INITRD_CT_ACTIVE}"
 echo "AIFS_LIST=$([ -f /etc/apt/sources.list.d/marvinos-aifs.list ] && echo yes || echo no)"
 echo "AIFS_LIST_DISABLED=$([ -f /etc/apt/sources.list.d/marvinos-aifs.list.disabled ] && echo yes || echo no)"
 echo "AIFS_KEY=$([ -f /usr/share/keyrings/marvinos-aifs.gpg ] && echo yes || echo no)"
+echo "NFTABLES_PKG=$(dpkg-query -W -f='${Status}' nftables 2>/dev/null | awk '{print $3}')"
+echo "NFTABLES_ACTIVE=$(systemctl is-active nftables 2>/dev/null || true)"
+echo "NFTABLES_ENABLED=$(systemctl is-enabled nftables 2>/dev/null || true)"
+echo "FIREWALL_UNIT=$(systemctl is-active marvinos-firewall 2>/dev/null || true)"
+echo "NFT_INPUT=$(nft list chain inet marvinos input 2>/dev/null | tr '\n' '|')"
+echo "NFT_TABLE=$(nft list table inet marvinos 2>/dev/null | tr '\n' '|')"
+echo "FWUPD_PKG=$(dpkg-query -W -f='${Status}' fwupd 2>/dev/null | awk '{print $3}')"
+echo "FWUPD_SIGNED=$(dpkg-query -W -f='${Status}' fwupd-amd64-signed 2>/dev/null | awk '{print $3}')"
+echo "FWUPDMGR=$(command -v fwupdmgr >/dev/null && echo yes || echo no)"
+echo "GNOME_FIRMWARE_PKG=$(dpkg-query -W -f='${Status}' gnome-firmware 2>/dev/null | awk '{print $3}')"
+echo "TIMED_SUDO_FILE=$([ -e /etc/sudoers.d/marvinos-timed-sudo ] && echo yes || echo no)"
+echo "NOPASSWD_FILE=$([ -e /etc/sudoers.d/marvinos-nopasswd ] && echo yes || echo no)"
+echo "LISTEN_PORTS=$(ss -lntH 2>/dev/null | awk '{print $4}' | tr '\n' ',')"
 
 # C — systemd
 echo "TARGET=$(systemctl is-active marvinos.target 2>/dev/null)"
@@ -151,7 +164,7 @@ echo "WHISPER_DEVICE=$(grep -E '^MARVINOS_WHISPER_DEVICE=' /etc/marvinos/system.
 echo "OS_NAME=$(. /etc/os-release; echo ${NAME})"
 echo "OS_ID=$(. /etc/os-release; echo ${ID})"
 echo "CREDITS=$([ -f /usr/share/doc/marvinos/CREDITS ] || [ -f /usr/share/marvinos/CREDITS.md ] && echo yes || echo no)"
-echo "INSTALLER_DESKTOP=$(find /usr/share/applications /etc/skel/Desktop /home/*/Desktop /home/*/.local/share/applications -maxdepth 1 \( -iname '*install*marvinos*' -o -iname '*calamares*' \) 2>/dev/null | tr '\n' '|')"
+echo "INSTALLER_DESKTOP=$(find /usr/share/applications /etc/skel/Desktop /home/*/Desktop /home/*/.local/share/applications -maxdepth 1 \( -iname '*install*marvinos*' -o -iname '*calamares*' -o -iname '*marvinos-rescue*' -o -iname '*MarvinOS-Rescue*' \) 2>/dev/null | tr '\n' '|')"
 echo "MICROCODE=$(dpkg-query -W -f='${Package} ' intel-microcode amd64-microcode 2>/dev/null)"
 echo "COMPONENTS=$(grep -E '^(pip-wheels|ollama|qdrant|vision|whisper|nvidia)' /var/lib/marvinos/offline-bundle-installed 2>/dev/null | tr '\n' ',')"
 
@@ -183,6 +196,62 @@ echo "DEBIAN_STRINGS=$(
 )"
 echo "GDM_LOGO=$(grep -E '^logo=' /etc/gdm3/greeter.dconf-defaults 2>/dev/null | head -1)"
 echo "GDM_BG=$(grep -E 'picture-uri' /etc/dconf/db/gdm.d/* 2>/dev/null | head -3 | tr '\n' '|')"
+
+# J — AIFS capability / dictation / snapshots / CLI (package >= 2026.12.25.0251)
+echo "CMD_MARVINOS=$(command -v marvinos >/dev/null && echo yes || echo no)"
+echo "CMD_SNAPSHOT_RESCUE=$(command -v marvinos-snapshot-rescue >/dev/null && echo yes || echo no)"
+echo "PREUPDATE_BIN=$([ -x /usr/lib/marvinos/pre-update-snapshot ] && echo yes || echo no)"
+echo "PREUPDATE_APT=$([ -f /etc/apt/apt.conf.d/52marvinos-pre-update ] && echo yes || echo no)"
+echo "CAPABILITY_API=$([ -f /opt/marvinos/services/file_api/capability_api.py ] && echo yes || echo no)"
+echo "FILE_API_SOCK=$([ -S /run/marvinos/file-api.sock ] && echo yes || echo no)"
+echo "FILE_API_TCP=$(ss -lntH 2>/dev/null | awk '{print $4}' | grep -E ':8090$' >/dev/null && echo yes || echo no)"
+SNAP_TIMER_STATE="$(systemctl is-enabled marvinos-snapshot.timer 2>/dev/null || true)"
+echo "SNAPSHOT_TIMER_ENABLED=${SNAP_TIMER_STATE:-absent}"
+echo "ROOT_FSTYPE=$(findmnt -no FSTYPE / 2>/dev/null || true)"
+echo "SPEAKER_MODEL=$([ -f /opt/MarvinOS_Data/models/speaker/wespeaker-resnet34-LM.onnx ] && echo yes || echo no)"
+echo "LLM_UNAUTH=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 --unix-socket /run/marvinos/file-api.sock http://localhost/llm/health 2>/dev/null || echo err)"
+echo "WEB_LLM_UNAUTH=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 8 https://127.0.0.1:8444/api/file-api/llm/health 2>/dev/null || echo err)"
+CAP_USER="${SUDO_USER:-}"
+echo "CAP_USER=${CAP_USER}"
+echo "CAP_USER_GROUPS=$(id -nG "${CAP_USER}" 2>/dev/null | tr ' ' ',')"
+TOK=""
+if [ -r /etc/marvinos/local-api.token ]; then
+  TOK="$(tr -d '\n' </etc/marvinos/local-api.token)"
+fi
+if [ -n "${CAP_USER}" ] && [ "${CAP_USER}" != "root" ] && [ -n "${TOK}" ] && command -v runuser >/dev/null 2>&1; then
+  LLM_TMP="/tmp/marvinos-e2e-llm-health.json"
+  rm -f "${LLM_TMP}"
+  install -o "${CAP_USER}" -m 0600 /dev/null "${LLM_TMP}"
+  LLM_TIME="$(runuser -u "${CAP_USER}" -- curl -sS -o "${LLM_TMP}" -w '%{http_code} %{time_total}' --max-time 20 \
+    --unix-socket /run/marvinos/file-api.sock \
+    -H "x-marvinos-token: ${TOK}" \
+    'http://localhost/llm/health?role=text' 2>/dev/null || echo 'err 0')"
+  echo "LLM_HEALTH_META=${LLM_TIME}"
+  echo "LLM_HEALTH=$(tr '\n' ' ' <"${LLM_TMP}" | head -c 400)"
+  rm -f "${LLM_TMP}"
+  echo "WHISPER_FACADE=$(runuser -u "${CAP_USER}" -- curl -sS -o /dev/null -w '%{http_code}' --max-time 20 \
+    --unix-socket /run/marvinos/file-api.sock \
+    -H "x-marvinos-token: ${TOK}" \
+    http://localhost/whisper/health 2>/dev/null || echo err)"
+  echo "TTS_FACADE=$(runuser -u "${CAP_USER}" -- curl -sS -o /dev/null -w '%{http_code}' --max-time 20 \
+    --unix-socket /run/marvinos/file-api.sock \
+    -H "x-marvinos-token: ${TOK}" \
+    http://localhost/tts/v1/voices 2>/dev/null || echo err)"
+  echo "DICTATION=$(runuser -u "${CAP_USER}" -- curl -sS --max-time 8 \
+    --unix-socket /run/marvinos/file-api.sock \
+    -H "x-marvinos-token: ${TOK}" \
+    http://localhost/system/dictation 2>/dev/null | tr '\n' ' ' | head -c 200)"
+else
+  echo "LLM_HEALTH_META=err 0"
+  echo "LLM_HEALTH="
+  echo "WHISPER_FACADE=skip"
+  echo "TTS_FACADE=skip"
+  echo "DICTATION="
+fi
+unset TOK
+echo "MARVINOS_HEALTH_RC=$(marvinos health >/tmp/marvinos-health-e2e.out 2>&1; echo $?)"
+echo "MARVINOS_HEALTH=$(tr '\n' '|' </tmp/marvinos-health-e2e.out 2>/dev/null | head -c 500)"
+rm -f /tmp/marvinos-health-e2e.out
 EOS
 
 SSHPASS="${PASS}" sshpass -e scp -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
@@ -212,7 +281,7 @@ echo "${OUT}" | grep -q 'OFFLINE_MARKER=yes' && ok "A offline-bundle-installed p
 # B
 DEB_VER="$(echo "${OUT}" | sed -n 's/^DEB=//p' | tr -d '[:space:]' | tail -1)"
 echo "${OUT}" | grep -qE 'DEB=[0-9]' && ok "B marvinos-desktop installed (${DEB_VER})" || bad "B marvinos-desktop missing"
-[[ "${DEB_VER}" == "2026.12.19.0956" ]] && ok "B marvinos-desktop pin 2026.12.19.0956" || bad "B marvinos-desktop version ${DEB_VER:-unset} != 2026.12.19.0956"
+[[ "${DEB_VER}" == "2026.12.25.0251" ]] && ok "B marvinos-desktop pin 2026.12.25.0251" || bad "B marvinos-desktop version ${DEB_VER:-unset} != 2026.12.25.0251"
 echo "${OUT}" | grep -q 'AIFS_LIST=yes' && ok "B marvinos-aifs.list enabled" || bad "B marvinos-aifs.list missing/disabled"
 echo "${OUT}" | grep -q 'AIFS_KEY=yes' && ok "B marvinos-aifs.gpg present" || bad "B marvinos-aifs.gpg missing"
 MODE="$(echo "${OUT}" | sed -n 's/^MODE=//p' | tail -1)"
@@ -440,6 +509,32 @@ SETUP_OK="$(echo "${OUT}" | sed -n 's/^SETUP_OK=//p' | tr -d '[:space:]' | tail 
 [[ "${SETUP_OK:-0}" != "0" ]] && ok "G auto-setup success signatures present" || wrn "G auto-setup success strings sparse"
 echo "${OUT}" | grep -qE 'SETUP_EXIT=.*exit=0' && ok "G marvinos-setup exit=0" || wrn "G no clear exit=0 line in auto-setup log"
 
+# I — Phase one: firewall, fwupd, timed sudo
+echo "${OUT}" | grep -q 'NFTABLES_PKG=installed' && ok "I nftables installed" || bad "I nftables missing"
+echo "${OUT}" | grep -q 'NFTABLES_ACTIVE=active' && ok "I nftables active" || bad "I nftables not active"
+NFT_TABLE="$(echo "${OUT}" | sed -n 's/^NFT_TABLE=//p' | tail -1)"
+echo "${NFT_TABLE}" | grep -q 'policy drop' && ok "I inbound default drop" || bad "I nftables input policy is not drop (${NFT_TABLE:0:160})"
+# nft may emit `dport 8444` or a combined set `dport { 8443, 8444 }`.
+nft_has_dport() {
+  local table="$1" port="$2"
+  echo "${table}" | grep -Eq "dport[[:space:]]+(${port}|\\{[^}]*\\b${port}\\b)"
+}
+nft_has_dport "${NFT_TABLE}" 8444 && ok "I LAN 8444 rule present" || bad "I LAN 8444 rule missing"
+nft_has_dport "${NFT_TABLE}" 8443 && ok "I LAN 8443 rule present" || bad "I LAN 8443 rule missing"
+SSH_EN_I="$(echo "${OUT}" | sed -n 's/^SSH_ENABLED=//p' | tr -d '[:space:]' | tail -1)"
+if echo "${SSH_EN_I}" | grep -qE 'enabled|static'; then
+  echo "${NFT_TABLE}" | grep -q 'dport 22' && ok "I LAN 22 open because SSH is enabled" || bad "I SSH enabled but LAN 22 missing"
+else
+  echo "${NFT_TABLE}" | grep -q 'dport 22' && bad "I LAN 22 open while SSH is disabled" || ok "I LAN 22 closed while SSH is disabled"
+fi
+echo "${OUT}" | grep -q 'FWUPD_PKG=installed' && ok "I fwupd installed" || bad "I fwupd missing"
+echo "${OUT}" | grep -q 'FWUPDMGR=yes' && ok "I fwupdmgr present" || bad "I fwupdmgr missing"
+echo "${OUT}" | grep -q 'TIMED_SUDO_FILE=no' && ok "I no timed-sudo grant after default install" || bad "I timed-sudo file present after default install"
+if [[ "${PROFILE}" != "headless" ]]; then
+  echo "${OUT}" | grep -q 'GNOME_FIRMWARE_PKG=installed' && ok "I gnome-firmware installed on desktop" || bad "I gnome-firmware missing on desktop"
+  echo "${OUT}" | grep -q 'NOPASSWD_FILE=no' && ok "I no permanent passwordless-sudo extra" || wrn "I permanent nopasswd extra present"
+fi
+
 # H — Debian logos / branding
 VENDOR_ALT="$(echo "${OUT}" | sed -n 's/^VENDOR_ALT=//p' | tail -1)"
 echo "${VENDOR_ALT}" | grep -q 'marvinos-logos' && ok "H vendor-logos → marvinos-logos" || bad "H vendor-logos not marvinos (${VENDOR_ALT})"
@@ -479,6 +574,68 @@ STOCK_BG="$(echo "${OUT}" | sed -n 's/^STOCK_BG_DIRS=//p' | tail -1 | tr -d '[:s
 [[ -z "${STOCK_BG}" ]] \
   && ok "H /usr/share/backgrounds has only marvinos/" \
   || bad "H leftover stock backgrounds under /usr/share/backgrounds: ${STOCK_BG}"
+
+# J — AIFS capability API, dictation pause, snapshots, command center
+echo "${OUT}" | grep -q 'CMD_MARVINOS=yes' && ok "J marvinos CLI present" || bad "J marvinos CLI missing"
+echo "${OUT}" | grep -q 'CMD_SNAPSHOT_RESCUE=yes' && ok "J marvinos-snapshot-rescue present" || bad "J marvinos-snapshot-rescue missing"
+echo "${OUT}" | grep -q 'PREUPDATE_BIN=yes' && ok "J pre-update-snapshot helper present" || bad "J pre-update-snapshot helper missing"
+echo "${OUT}" | grep -q 'PREUPDATE_APT=yes' && ok "J apt pre-update snapshot hook present" || bad "J 52marvinos-pre-update missing"
+echo "${OUT}" | grep -q 'CAPABILITY_API=yes' && ok "J capability_api.py installed" || bad "J capability_api.py missing"
+echo "${OUT}" | grep -q 'FILE_API_SOCK=yes' && ok "J File API Unix socket present" || bad "J File API Unix socket missing"
+echo "${OUT}" | grep -q 'FILE_API_TCP=no' && ok "J File API is not listening on TCP 8090" || bad "J File API TCP 8090 is listening"
+echo "${OUT}" | grep -q 'LLM_UNAUTH=401' && ok "J /llm/health without token is 401" || bad "J /llm/health unauth unexpected ($(echo "${OUT}" | sed -n 's/^LLM_UNAUTH=//p' | tail -1))"
+echo "${OUT}" | grep -q 'WEB_LLM_UNAUTH=401' && ok "J Web Console /llm/health without PAM is 401" || bad "J Web Console unauth unexpected ($(echo "${OUT}" | sed -n 's/^WEB_LLM_UNAUTH=//p' | tail -1))"
+CAP_USER_OUT="$(echo "${OUT}" | sed -n 's/^CAP_USER=//p' | tr -d '[:space:]' | tail -1)"
+[[ -n "${CAP_USER_OUT}" && "${CAP_USER_OUT}" != "root" ]] && ok "J capability probes ran as desktop user (${CAP_USER_OUT})" || bad "J capability probes need a non-root desktop user"
+echo "${OUT}" | grep -q 'CAP_USER_GROUPS=.*marvinos' && ok "J desktop user is in group marvinos" || bad "J desktop user is not in group marvinos"
+LLM_META="$(echo "${OUT}" | sed -n 's/^LLM_HEALTH_META=//p' | tail -1)"
+LLM_CODE="$(echo "${LLM_META}" | awk '{print $1}')"
+LLM_SECS="$(echo "${LLM_META}" | awk '{print $2}')"
+LLM_BODY="$(echo "${OUT}" | sed -n 's/^LLM_HEALTH=//p' | tail -1)"
+if [[ "${THIN_MODE}" -eq 1 ]]; then
+  if [[ "${LLM_CODE}" == "200" ]] && echo "${LLM_BODY}" | grep -q '"ok":[[:space:]]*true'; then
+    ok "J thin /llm/health ok"
+  else
+    wrn "J thin /llm/health not ready (${LLM_CODE} ${LLM_BODY:0:120})"
+  fi
+else
+  [[ "${LLM_CODE}" == "200" ]] && echo "${LLM_BODY}" | grep -q '"ok":[[:space:]]*true' \
+    && ok "J /llm/health ok" \
+    || bad "J /llm/health bad (${LLM_CODE} ${LLM_BODY:0:160})"
+fi
+if [[ "${LLM_SECS}" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+  awk -v t="${LLM_SECS}" 'BEGIN{exit !(t+0 < 5)}' \
+    && ok "J /llm/health returned in ${LLM_SECS}s" \
+    || wrn "J /llm/health slow (${LLM_SECS}s)"
+fi
+WHISPER_CODE="$(echo "${OUT}" | sed -n 's/^WHISPER_FACADE=//p' | tr -d '[:space:]' | tail -1)"
+TTS_CODE="$(echo "${OUT}" | sed -n 's/^TTS_FACADE=//p' | tr -d '[:space:]' | tail -1)"
+if [[ "${THIN_MODE}" -eq 1 ]]; then
+  [[ "${WHISPER_CODE}" == "200" ]] && ok "J thin File API Whisper facade 200" || wrn "J thin Whisper facade ${WHISPER_CODE}"
+else
+  [[ "${WHISPER_CODE}" == "200" ]] && ok "J File API Whisper facade 200" || bad "J File API Whisper facade ${WHISPER_CODE}"
+fi
+[[ "${TTS_CODE}" == "200" ]] && ok "J File API TTS facade 200" || bad "J File API TTS facade ${TTS_CODE}"
+DICTATION="$(echo "${OUT}" | sed -n 's/^DICTATION=//p' | tail -1)"
+echo "${DICTATION}" | grep -q '"active":[[:space:]]*false' \
+  && ok "J dictation inactive when Voice is idle" \
+  || bad "J dictation status unexpected (${DICTATION:0:120})"
+ROOT_FS="$(echo "${OUT}" | sed -n 's/^ROOT_FSTYPE=//p' | tr -d '[:space:]' | tail -1)"
+SNAP_TIMER="$(echo "${OUT}" | sed -n 's/^SNAPSHOT_TIMER_ENABLED=//p' | tr -d '[:space:]' | tail -1)"
+if [[ "${ROOT_FS}" == "btrfs" ]]; then
+  echo "${SNAP_TIMER}" | grep -qE 'enabled|static' \
+    && ok "J marvinos-snapshot.timer enabled on btrfs" \
+    || bad "J marvinos-snapshot.timer not enabled (${SNAP_TIMER})"
+else
+  wrn "J root fstype ${ROOT_FS:-unknown} — snapshot timer not required"
+fi
+echo "${OUT}" | grep -q 'SPEAKER_MODEL=yes' && ok "J speaker model present" || wrn "J speaker model missing"
+HEALTH_RC="$(echo "${OUT}" | sed -n 's/^MARVINOS_HEALTH_RC=//p' | tr -d '[:space:]' | tail -1)"
+if [[ "${THIN_MODE}" -eq 1 ]]; then
+  [[ "${HEALTH_RC}" == "0" ]] && ok "J marvinos health exit 0" || wrn "J thin marvinos health exit ${HEALTH_RC}"
+else
+  [[ "${HEALTH_RC}" == "0" ]] && ok "J marvinos health exit 0" || bad "J marvinos health exit ${HEALTH_RC}"
+fi
 
 note "SUMMARY pass=${pass} fail=${fail} warn=${warn}"
 [[ "${fail}" -eq 0 ]]

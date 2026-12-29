@@ -1,21 +1,25 @@
 # Notes for coding agents (MarvinOS live ISO installer)
 
-## Product organization (two repos + umbrella)
+## Product organization (ISO + sibling packages + umbrella)
 
 This tree is the **ISO installer** only (GitHub: [MarvinOS-online/MarvinOS-ISO](https://github.com/MarvinOS-online/MarvinOS-ISO)). MarvinOS is **not** a monorepo.
 
 | Layer | Repo | Local path |
 |---|---|---|
 | Umbrella (map + pin matrix) | [MarvinOS-online/MarvinOS](https://github.com/MarvinOS-online/MarvinOS) | `../MarvinOS-umbrella` |
-| AIFS (app + `.deb` + apt) | [MarvinOS-online/MarvinOS-AIFS](https://github.com/MarvinOS-online/MarvinOS-AIFS) | `../fitlab-core-main` |
+| AIFS (app + `.deb` + apt) | [MarvinOS-online/MarvinOS-AIFS](https://github.com/MarvinOS-online/MarvinOS-AIFS) | `../MarvinOS-AIFS` |
+| Firewall (`.deb`) | [MarvinOS-online/MarvinOS-Firewall](https://github.com/MarvinOS-online/MarvinOS-Firewall) | `../MarvinOS-Firewall` |
+| Voice (`.deb`) | [MarvinOS-online/MarvinOS-Voice](https://github.com/MarvinOS-online/MarvinOS-Voice) | `../MarvinOS-Voice` |
 | **This repo (ISO)** | [MarvinOS-online/MarvinOS-ISO](https://github.com/MarvinOS-online/MarvinOS-ISO) | `.` / `MarvinOS` |
 
 **Ownership**
 
 1. **AIFS ships** the `.deb` (Release + Pages apt). ISO agents must **not** edit AIFS sources or rebuild/replace the `.deb` unless the user asks.
-2. **ISO pins and stages** — set `MARVINOS_AIFS_RELEASE_TAG` in `config.env` to a known-good tag; restage offline plant when the consume contract changes.
-3. After any AIFS contract change you depend on, bump the pin **and** update umbrella [RELEASES.md](https://github.com/MarvinOS-online/MarvinOS/blob/main/RELEASES.md).
-4. **Apt upgrades stay on AIFS Pages** (`https://marvinos-online.github.io/MarvinOS-AIFS/`). This ISO repo does not host the updater. First-install uses the pinned `.deb` in the squashfs.
+2. **Firewall ships** `marvinos-firewall`. ISO agents must **not** edit firewall sources or rebuild/replace that `.deb` unless the user asks. Consume notes live in `../MarvinOS-Firewall/AGENTS.md`.
+3. **Voice ships** `marvinos-voice`. ISO agents must **not** edit Voice sources or rebuild/replace that `.deb` unless the user asks. Consume notes live in `../MarvinOS-Voice/AGENTS.md`.
+4. **ISO pins and stages** — set `MARVINOS_AIFS_RELEASE_TAG` in `config.env` to a known-good tag; restage offline plant when the consume contract changes. Stage `marvinos-firewall` from sibling `dist/` or `MARVINOS_FIREWALL_RELEASE_TAG`. Stage `marvinos-voice` from sibling `dist/`.
+5. After any AIFS contract change you depend on, bump the pin **and** update umbrella [RELEASES.md](https://github.com/MarvinOS-online/MarvinOS/blob/main/RELEASES.md).
+6. **Apt upgrades stay on AIFS Pages** (`https://marvinos-online.github.io/MarvinOS-AIFS/`). This ISO repo does not host the updater. First-install uses the pinned `.deb` files in the squashfs.
 
 Offline plant (`vendor/offline/`, `config/includes.binary/marvinos-offline/`) is **gitignored** (~17 GB). Never commit it. Stage with `MARVINOS_OFFLINE_FORCE=1` when schema bumps (see umbrella `ollama-full-runtime-1`).
 
@@ -43,7 +47,7 @@ that password. If Secure Boot is off, or no MOK enrollment is required, reboot
 without user interaction.
 
 The next ISO also needs the AIFS `.deb` that contains the matching driver/setup
-guards. Local build: `../fitlab-core-main/dist/marvinos-desktop_2026.12.18.1821_amd64.deb`.
+guards. Local build: `../MarvinOS-AIFS/dist/marvinos-desktop_2026.12.18.1821_amd64.deb`.
 That package is not published yet; `prepare-installer.sh` will pick the newest
 sibling `dist/` `.deb` when it is present.
 
@@ -71,24 +75,34 @@ with `./scripts/publish-iso-torrent-share.sh` (skill
 
 ## Where to get the Debian package
 
-**Current installer package:** `marvinos-desktop_2026.12.18.1510` (`v2026.12.18.1510`).
-Stage this Release for the next ISO. `config.env` `MARVINOS_AIFS_RELEASE_TAG`
-must stay on that tag until a newer AIFS package is published for the installer.
+**Current local installer package:** `marvinos-desktop_2026.12.25.0251`.
+Stage this sibling `dist/` file for the next ISO:
 
-The `.deb` is **not** stored in the AIFS git tree (`dist/` is gitignored). Get it from **GitHub Releases**:
+```text
+../MarvinOS-AIFS/dist/marvinos-desktop_2026.12.25.0251_amd64.deb
+```
+
+`prepare-installer.sh` already prefers the newest sibling AIFS `dist/` `.deb`
+by package version. After restage, `vendor/marvinos-desktop.deb` and the
+chroot copy must report `2026.12.25.0251`. That package is **not** published
+yet. Do **not** invent a GitHub Release URL for `2026.12.25.0251`.
+
+The `.deb` is **not** stored in the AIFS git tree (`dist/` is gitignored).
+When the sibling dist is missing, fall back to the last **published** GitHub
+Release:
 
 - Repo: https://github.com/MarvinOS-online/MarvinOS-AIFS  
-- Current release tag: `v2026.12.18.1510`  
-- Asset name: `marvinos-desktop_2026.12.18.1510_amd64.deb`  
+- Last published release tag: `v2026.12.19.1420`  
+- Asset name: `marvinos-desktop_2026.12.19.1420_amd64.deb`  
 - Direct asset URL:
 
 ```text
-https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/download/v2026.12.18.1510/marvinos-desktop_2026.12.18.1510_amd64.deb
+https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/download/v2026.12.19.1420/marvinos-desktop_2026.12.19.1420_amd64.deb
 ```
 
 ```bash
 curl -fsSL -o vendor/marvinos-desktop.deb \
-  https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/download/v2026.12.18.1510/marvinos-desktop_2026.12.18.1510_amd64.deb
+  https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/download/v2026.12.19.1420/marvinos-desktop_2026.12.19.1420_amd64.deb
 ```
 
 Or “latest” (filename still includes the version in the asset name — prefer listing the release API or a pinned tag):
@@ -98,16 +112,32 @@ gh release download -R MarvinOS-online/MarvinOS-AIFS -p 'marvinos-desktop_*_amd6
 mv vendor/marvinos-desktop_*_amd64.deb vendor/marvinos-desktop.deb
 ```
 
+A GitHub fallback image will **not** include the capability API, dictation
+pause, or ranking-latency fixes that ship in `2026.12.25.0251`. Prefer the
+sibling dist file for any new ISO build on this machine.
+
 ### `prepare-installer.sh` resolution order
 
-1. Newest `../fitlab-core-main/dist/marvinos-desktop_*_amd64.deb`
+1. Newest version in `../MarvinOS-AIFS/dist/marvinos-desktop_*_amd64.deb`
 2. Else existing `vendor/marvinos-desktop.deb`
-3. Else GitHub Release via `gh` (`MARVINOS_AIFS_RELEASE_TAG`, default `latest`) or `MARVINOS_AIFS_DEB_URL`
+3. Else GitHub Release via `gh` (`MARVINOS_AIFS_RELEASE_TAG`) or `MARVINOS_AIFS_DEB_URL`
 
 Env knobs (also commented in `config.env`):
 
-- `MARVINOS_AIFS_RELEASE_TAG=v2026.12.18.1510` (or `latest`)
+- Local next ISO: sibling `marvinos-desktop_2026.12.25.0251`
+- `MARVINOS_AIFS_RELEASE_TAG=v2026.12.19.1420` (published fallback only)
 - `MARVINOS_AIFS_DEB_URL=...` override
+
+## Where to get the Voice Debian package
+
+**Current local Voice package:** `marvinos-voice_2026.12.26.1554`.
+Stage this sibling `dist/` file for the next ISO:
+
+```text
+../MarvinOS-Voice/dist/marvinos-voice_2026.12.26.1554_amd64.deb
+```
+
+That package is **not** published yet. Do **not** invent a GitHub Release URL for `2026.12.26.1554`. Prefer the sibling dist file. The `.deb` is **not** stored in the Voice git tree (`dist/` is gitignored).
 
 ## What “install” means (two layers)
 
@@ -260,12 +290,13 @@ systems keep `/etc/apt/sources.list.d/marvinos-aifs.list` so they can
 
 ### What to pin / stage
 
-- Current Release: `v2026.12.18.1510`
-- Asset: `marvinos-desktop_2026.12.18.1510_amd64.deb`
-- URL:
-  `https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/download/v2026.12.18.1510/marvinos-desktop_2026.12.18.1510_amd64.deb`
-- `MARVINOS_AIFS_RELEASE_TAG` in `config.env` → `v2026.12.18.1510` (still prefer
-  newest local `../fitlab-core-main/dist/` when present).
+- Current **local** installer package: `marvinos-desktop_2026.12.25.0251`
+  (`../MarvinOS-AIFS/dist/marvinos-desktop_2026.12.25.0251_amd64.deb`)
+- Last published GitHub Release: `v2026.12.19.1420`
+- Published asset URL:
+  `https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/download/v2026.12.19.1420/marvinos-desktop_2026.12.19.1420_amd64.deb`
+- `MARVINOS_AIFS_RELEASE_TAG` in `config.env` → `v2026.12.19.1420` (published
+  fallback only; still prefer newest local `../MarvinOS-AIFS/dist/` when present).
 - Apt seeding itself landed in `2026.12.12.1114`; that older tag is history, not
   the package to stage now.
 
@@ -313,14 +344,14 @@ so coreutils failed (“are the same file”) and `marvinos-setup` exited **1** 
 second reboot.
 
 **Fixed in AIFS** (`install` only when src≠dst; else `chmod`). New package:
-`../fitlab-core-main/dist/marvinos-desktop_2026.12.12.0112_amd64.deb` — restage
+`../MarvinOS-AIFS/dist/marvinos-desktop_2026.12.12.0112_amd64.deb` — restage
 and clean-rebuild the ISO before the next e2e.
 
 ## Reply from AIFS agent (2026-12-11) — exit-10 first-boot stall
 
 **Cause was in AIFS, not the ISO wrapper logic you suspected as primary.**
 
-`fitlab-core-main` `setup-native.sh` `run_driver_check()` was swallowing
+`MarvinOS-AIFS` `setup-native.sh` `run_driver_check()` was swallowing
 `ensure-nvidia-driver.sh`’s exit **10** and returning **0** after printing
 “REBOOT REQUIRED / Or: sudo marvinos-setup -y -r”. That matches the truncated
 detail-log line and the “holding login / first-reboot” loop: auto-setup never
@@ -332,7 +363,7 @@ Your ISO change (honor exit 10 even when `nvidia_ok`) remains correct defense
 in depth.
 
 **ISO next step:** restage a new `marvinos-desktop` `.deb` from
-`../fitlab-core-main/dist/` (or a published Release once committed) and
+`../MarvinOS-AIFS/dist/` (or a published Release once committed) and
 clean-rebuild the ISO before the next VM e2e. Keep treating exit **10** as
 reboot-required.
 
@@ -378,7 +409,7 @@ Clean-rebuild ISO `MarvinOS-0.1-trixie-amd64-20261212-045810.iso` with
 
 **Second-reboot stall:** `marvinos-setup` exited **1** with
 `install: .../grant-desktop-on-login.sh ... are the same file` (AIFS bug —
-noted in `fitlab-core-main/AGENTS.md`). Auto-setup left `phase=second-reboot`
+noted in `MarvinOS-AIFS/AGENTS.md`). Auto-setup left `phase=second-reboot`
 without `setup-completed`; wait-for-setup held GDM. For this test host,
 `setup-completed` was touched so login is available; `needs-setup` remains
 for Finish Setup / a fixed `.deb`.
@@ -495,7 +526,9 @@ grep -E '^MARVINOS_WHISPER_DEVICE=' /etc/marvinos/system.env
 ```bash
 # Installer must NOT remain on the installed system:
 test ! -e /usr/share/applications/calamares-install-marvinos.desktop
+test ! -e /usr/share/applications/marvinos-rescue.desktop
 test ! -e "$HOME/Desktop/calamares"* 2>/dev/null || true
+test ! -e "$HOME/Desktop/MarvinOS-Rescue.desktop" 2>/dev/null || true
 # Finish-setup launcher may remain until setup-completed (then no-op/prompt skip)
 ls "$HOME/Desktop"/Finish-MarvinOS-Setup.txt 2>/dev/null || true
 ```
@@ -532,11 +565,82 @@ ls /usr/share/backgrounds/
 # expect: marvinos/ only
 ```
 
+### I — Firewall, fwupd, timed sudo (phase one)
+
+```bash
+systemctl is-active nftables
+nft list table inet marvinos
+# expect: input policy drop
+# expect: LAN tcp dport 8444 and 8443 (nft may list them as a set)
+# tcp dport 22 open only when SSH is enabled
+# if ssh enabled: fail2ban active
+dpkg-query -W fwupd nftables
+command -v fwupdmgr
+test ! -e /etc/sudoers.d/marvinos-timed-sudo   # default install
+# desktop: gnome-firmware installed; Settings folder has firewall/firmware/timed-sudo
+```
+
+Live ISO (before install): nftables active, inbound drop, live 22/8443/8444 closed,
+`fwupdmgr get-devices` runs without LVFS.
+
+### J — AIFS capability, dictation, snapshots, and command-center health
+
+These checks apply to installer packages at **`2026.12.25.0251`** and later.
+Call File API capability routes as the installed desktop user, not as root.
+Root `SO_PEERCRED` is rejected. Do not print the local API token.
+
+```bash
+# Package surfaces
+command -v marvinos
+command -v marvinos-snapshot-rescue
+test -x /usr/lib/marvinos/pre-update-snapshot
+test -f /etc/apt/apt.conf.d/52marvinos-pre-update
+test -f /opt/marvinos/services/file_api/capability_api.py
+test -S /run/marvinos/file-api.sock
+# File API must stay on the Unix socket; do not add a listen port
+ss -lnt | grep -E ':8090\b' && echo 'FAIL File API TCP 8090' || echo 'OK no File API TCP'
+
+# Unauthenticated capability calls are closed
+curl -sS -o /dev/null -w '%{http_code}\n' --max-time 5 \
+  --unix-socket /run/marvinos/file-api.sock http://localhost/llm/health
+# expect 401
+curl -sk -o /dev/null -w '%{http_code}\n' --max-time 8 \
+  https://127.0.0.1:8444/api/file-api/llm/health
+# expect 401 (Web Console PAM)
+
+# Desktop-user capability health (token + identity)
+# run as the install user, e.g. marvin — not sudo/root
+TOKEN_HEADER="x-marvinos-token: $(tr -d '\n' </etc/marvinos/local-api.token)"
+curl -sS --max-time 20 --unix-socket /run/marvinos/file-api.sock \
+  -H "${TOKEN_HEADER}" 'http://localhost/llm/health?role=text'
+# full node: {"ok": true, "role": "text", ...}
+curl -sS --max-time 20 --unix-socket /run/marvinos/file-api.sock \
+  -H "${TOKEN_HEADER}" http://localhost/whisper/health
+curl -sS --max-time 20 --unix-socket /run/marvinos/file-api.sock \
+  -H "${TOKEN_HEADER}" http://localhost/tts/v1/voices
+curl -sS --max-time 8 --unix-socket /run/marvinos/file-api.sock \
+  -H "${TOKEN_HEADER}" http://localhost/system/dictation
+# expect {"active": false} when MarvinOS Voice is not dictating
+
+# Phase-one AIFS command center / snapshots
+marvinos health
+# btrfs root: marvinos-snapshot.timer enabled after setup
+systemctl is-enabled marvinos-snapshot.timer
+test -f /opt/MarvinOS_Data/models/speaker/wespeaker-resnet34-LM.onnx
+```
+
+Full nodes must show `/llm/health` `ok: true` and Whisper/TTS facades answering
+through File API. Thin clients may offload Whisper; treat a thin Whisper facade
+failure as a warning unless a paired provider is required by that e2e.
+`GET /llm/health` should return in well under the 20s client timeout after the
+stack is up. A missing speaker model is a warning on an offline plant that did
+not stage `speaker/wespeaker-resnet34-LM.onnx`.
+
 ### Pass / fail for agents
 
 | Result | Action |
 |---|---|
-| **All of A–E pass** (F–H as applicable) | Install/e2e may be marked successful; play Mr. Roboto only when the plan says so |
+| **All of A–E pass** (F–J as applicable) | Install/e2e may be marked successful; play Mr. Roboto only when the plan says so |
 | Markers missing / `needs-setup` present / `marvinos-setup exit≠0` | **Fail** — do not claim success; diagnose logs; do not fake `setup-completed` |
 | Debian swirl / “debian 13” still on GDM/login/wallpaper/vendor-logos | **Fail** — branding not done; fix hook/includes before claiming green |
 | SSH unreachable but console at GDM | Unlock LUKS; re-check IP; only then RO-mount a **stopped** disk if SSH still broken |
@@ -550,7 +654,7 @@ See **Product organization** at the top of this file and the umbrella
 [AGENTS.md](https://github.com/MarvinOS-online/MarvinOS/blob/main/AGENTS.md) /
 [RELEASES.md](https://github.com/MarvinOS-online/MarvinOS/blob/main/RELEASES.md).
 
-- Application / `.deb`: `fitlab-core-main` / [MarvinOS-AIFS](https://github.com/MarvinOS-online/MarvinOS-AIFS) — **source of truth only**.
+- Application / `.deb`: `../MarvinOS-AIFS` / [MarvinOS-AIFS](https://github.com/MarvinOS-online/MarvinOS-AIFS) — **source of truth only**.
   Agents in this repo must **never** edit that tree or rebuild/replace the
   `marvinos-desktop` `.deb`. If the package needs a change, ask the user.
 - Distro ISO / Calamares: **this** [MarvinOS-ISO](https://github.com/MarvinOS-online/MarvinOS-ISO) tree (overlays,
@@ -594,21 +698,32 @@ under `config/includes.chroot/usr/share/calamares/` as needed and point
 `license.conf` `url: file:///…` entries at them with `required: true`.
 
 **E2E:** title-bar → Tab → Space the **one** accept box before Alt+N. Same
-policy in `../fitlab-core-main/AGENTS.md`.
+policy in `../MarvinOS-AIFS/AGENTS.md`.
 
-## Future — root btrfs snapshots + paired `/boot` archive
+## Root btrfs snapshots + ISO rescue
 
-**Deferred.** Canonical plan:
-`../fitlab-core-main/docs/plans/snapshot-implementation.md`
-(“snapshot implementation”). **Do not implement now.**
+Canonical plan:
+`../MarvinOS-AIFS/docs/plans/snapshot-implementation.md`.
 
-**Before that work:** installer up to speed; a remote MarvinOS peer with correct
-LUKS+btrfs layout; local host may need reinstall via that installer.
+**AIFS local v1 has landed in the AIFS tree** (create / delete / restore /
+schedule, paired `@` + `@home`, `/boot` + ESP archives, 25% space cap). That
+work is **not** in the currently pinned installer `.deb`, and it is **not**
+published as a GitHub Release yet.
 
-Files-app (AIFS) owns scheduling/restore UI later. This ISO tree keeps current
-layout and later supplies **rescue** docs/helpers. Do **not** change partition
-defaults or ship snapshot tooling until AIFS asks. Summary below; full detail
-in the plan doc.
+**AIFS rescue command:** `marvinos-snapshot-rescue` (system `python3`, root).
+It discovers the installed LUKS/btrfs disk, prompts for the passphrase, lists
+`@marvinos-snapshots`, and restores `@` + `@home` plus matching `/boot` and ESP
+archives. Do **not** reimplement restore in this tree. ISO still owns the live
+GRUB entry / desktop launcher that starts `sudo marvinos-snapshot-rescue`.
+The live squashfs only has that command after restaging a `.deb` that ships it.
+Live ISO rescue is `marvinos.rescue=1` (GRUB **MarvinOS Rescue**): Calamares
+does not autostart; `/usr/bin/marvinos-rescue` opens the AIFS zenity picker.
+
+ISO keeps the current partition defaults. Do **not** invent a second snapshot
+layout or restore procedure.
+
+Files-app (AIFS) owns scheduling/restore UI on the installed system. Peer
+send/receive also remains deferred. Summary below; full detail in the plan doc.
 
 ### Layout (unchanged installer defaults)
 
@@ -640,20 +755,38 @@ in the plan doc.
 9. **UI:** single **Snapshots** header button (~960×640); **Connection…** →
    **GPU / Peers…**. ISO rescue stays local LUKS + media.
 
-### Rescue outline (ISO agent — document / live-media helper later)
+### Rescue outline (ISO agent — launcher only)
 
 When the installed system will not boot, from MarvinOS install/live media:
 
-1. Unlock the LUKS root (`cryptsetup luksOpen …`).
-2. Mount the btrfs volume; identify default/`@` and snapshot subvolumes.
-3. Restore the chosen snapshot to be the bootable root (set default subvolume
-   or replace `@` per the AIFS restore procedure).
-4. Mount ext4 `/boot`; extract the **matching** compressed `/boot` archive.
-5. Mount ESP; extract the **matching** ESP archive onto `/boot/efi`.
-6. Refresh GRUB/EFI only if the procedure says so; reboot (LUKS / Clevis/Tang).
+1. Boot **MarvinOS Rescue** (or start **MarvinOS Rescue** on the live desktop).
+2. Start `sudo marvinos-snapshot-rescue` via `/usr/bin/marvinos-rescue`
+   (AIFS owns unlock, picker, restore).
+3. Do not mount live `/boot` or invent a second restore procedure.
+4. After AIFS reports success, reboot into the restored system.
 
-Keep install DVD/USB aligned with offline plant — rescue uses the same class of
-image. Full scripts when AIFS ships Files snapshots; this section is the plan.
+On-disk generation layout AIFS currently writes:
+
+```text
+btrfs top-level (subvolid=5)
+  @
+  @home
+  @marvinos-snapshots/<id>/
+    root
+    home
+    boot.tar.zst
+    boot.tar.zst.sha256
+    esp.tar.zst
+    esp.tar.zst.sha256
+    manifest.json
+```
+
+`<id>` is `YYYYMMDD-HHMMSS` with an optional `-<n>` suffix. Live media already
+has `cryptsetup`, `btrfs-progs`, `zstd`, and `zenity`. Restore itself is
+`marvinos-snapshot-rescue` from the AIFS package.
+
+Keep install DVD/USB aligned with the offline plant. ISO may add a live
+launcher once a `.deb` containing that command is staged.
 
 ## Reply from AIFS agent (2026-12-13) — setup exit=2 after Qdrant (offline)
 
@@ -669,7 +802,7 @@ With `set -euo pipefail` that aborted before TLS / `install-systemd complete`.
 
 **Fixed in AIFS** — restage:
 
-- Package: `../fitlab-core-main/dist/marvinos-desktop_2026.12.12.2044_amd64.deb`
+- Package: `../MarvinOS-AIFS/dist/marvinos-desktop_2026.12.12.2044_amd64.deb`
 - Host IP lookup guarded with `|| true` (`install-systemd.sh`, `setup-native.sh`)
 - LUKS: setup uses soft `--detect` by default; `--strict`/exit 2 only if
   `MARVINOS_LUKS_STRICT=1`
@@ -678,6 +811,18 @@ With `set -euo pipefail` that aborted before TLS / `install-systemd complete`.
 
 ISO still owns planting `setuptools` / `piper-tts`. Pin **≥ 2026.12.12.2044**,
 clean-rebuild ISO, finish offline e2e.
+
+## Reply from AIFS agent (2026-12-20) — live-media snapshot rescue command
+
+AIFS now ships `marvinos-snapshot-rescue`. It unlocks the installed LUKS disk,
+lists `@marvinos-snapshots`, and restores `@` + `@home` plus matching `/boot`
+and ESP archives. It uses system `python3`. Do not reimplement restore.
+
+ISO live rescue launcher is in this tree (`MarvinOS Rescue` GRUB entry,
+`marvinos-rescue` desktop/autostart). Restage a `.deb` that contains
+`marvinos-snapshot-rescue` before the next ISO. The local unpublished package
+is not an ISO pin until the user asks. The installer needs to be rebuilt and
+tested before rescue is on the published ISO.
 
 ## Reply from AIFS agent (2026-12-17) — bare Ollama binary → file/RAG broken
 
@@ -699,7 +844,8 @@ needs the full runtime (`lib/ollama/llama-server` + CUDA libs). AIFS
 - `bundle_complete` requires archive **or** (`bin/ollama` + `lib/ollama/llama-server`).
 
 **ISO agent next:** `MARVINOS_OFFLINE_FORCE=1` restage offline bundle (lib or
-tar.zst), pin AIFS **`marvinos-desktop_2026.12.18.1510`**, re-run
+tar.zst), stage the current local AIFS package
+**`marvinos-desktop_2026.12.25.0251`**, re-run
 offline e2e. Health check: `test -x /usr/local/lib/ollama/llama-server` and a
 quick `curl …/api/embeddings` must succeed. `e2e-verify-guest.sh` asserts
 `OLLAMA_LLAMA_SERVER=yes`.
@@ -712,19 +858,12 @@ Please leave cross-repo notes for the coordinator in `../MarvinOS-umbrella/AGENT
 
 Coordinator source of truth for published state is pushed `origin/main`. Notes for this repo go in this working-tree file.
 
-## AIFS installer package (2026-12-18)
+## AIFS installer package (2026-12-18) — historical
 
-Use **`marvinos-desktop_2026.12.18.1510`** (`v2026.12.18.1510`) for the next ISO.
-This is the latest Debian build published from AIFS.
-
-- Release: https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/tag/v2026.12.18.1510
-- Asset: https://github.com/MarvinOS-online/MarvinOS-AIFS/releases/download/v2026.12.18.1510/marvinos-desktop_2026.12.18.1510_amd64.deb
-- Local sibling deb, when present: `../fitlab-core-main/dist/marvinos-desktop_2026.12.18.1510_amd64.deb`
-
-`config.env` `MARVINOS_AIFS_RELEASE_TAG` is set to that tag. Prefer the sibling
-`../fitlab-core-main/dist/` `.deb` when it is present; otherwise download that
-Release asset. After install, hosts upgrade from AIFS Pages apt, not from the
-ISO pin.
+This 2026-12-18 note is historical. The next local ISO stages
+`marvinos-desktop_2026.12.25.0251` from the sibling AIFS `dist/` directory.
+The last published GitHub fallback is `v2026.12.19.1420`. After install, hosts
+upgrade from AIFS Pages apt, not from the ISO pin.
 
 ## Secure Boot reboot loop (2026-12-19)
 
@@ -755,3 +894,207 @@ load until MokManager enrolls the key. `wait-for-setup` holds login only while
 the firstboot unit is actually starting or running. AIFS should still sign
 the legacy .run in the package itself.
 
+## Owner note (2026-12-24) — desktop install closes LAN Web Console
+
+Lab hosts Blackbox and Omen now run the installer firewall with this desktop rule: default-deny inbound, LAN 8443 open, LAN 8444 closed, SSH 22 open because SSH is enabled on those machines. Apply the same split on the next ISO: desktop install leaves 8444 loopback-only; headless install keeps LAN 8444 open.
+
+## Umbrella coordinator note (2026-12-23) — Omarchy-inspired phase one
+
+Phase one is scheduled. Implement only: default-deny firewall, fwupd, and timed passwordless sudo. cidata, dual-boot, and factory reset stay deferred.
+
+This installer test restaged the owner-approved local package `marvinos-desktop_2026.12.23.0358` from the sibling AIFS `dist/` directory. That restage is superseded by `marvinos-desktop_2026.12.25.0251`. The GitHub fallback pin is the last published Release `v2026.12.19.1420`.
+
+Read the umbrella contracts first:
+
+- `contracts/LAN_PORTS.md`
+- `contracts/FACTORY_RESET.md` (deferred)
+
+Coordinator plan: umbrella `docs/plans/umbrella-omarchy-features.md`.
+ISO plan: `docs/plans/iso-omarchy-features.md`.
+
+Rules for this tree:
+
+- Firewall **implementation** lives in [MarvinOS-Firewall](https://github.com/MarvinOS-online/MarvinOS-Firewall). This ISO pins and stages `marvinos-firewall.deb`. Do not restore inlined `marvinos-firewall` sources here.
+- Firewall implements `LAN_PORTS.md`. Installed MarvinOS is default-deny. LAN **8443** stays open to anybody on the LAN, not fleet-members only. SSH **22** is open when SSH is installed; otherwise denied. Every other inbound port stays denied. The firewall does not track the fleet roster.
+- Owner change (2026-12-24): on an installed **desktop** profile, keep Web Console **8444** on loopback only. Do not open LAN 8444 after a desktop install. Headless installs still open LAN 8444, because that console is the remote UI. Local `https://127.0.0.1:8444/` stays available on both profiles. Fleet join, sync, and offload use 8443 and must keep working. The firewall agent implements that split in `marvinos-firewall`; ISO then restages the new `.deb` and updates e2e expects plus the user guide. `LAN_PORTS.md` still describes the old “8444 open on every installed profile” rule and needs the same desktop/headless split.
+- Do not invent a second snapshot layout. Dual-boot is deferred.
+- Factory-reset first-boot/user path is ISO-owned after the owner accepts `FACTORY_RESET.md`. Do not implement reset in phase one.
+- Do not invent a silent wipe.
+
+## Reply from firewall agent (2026-12-24) — marvinos-firewall 2026.12.24.2302
+
+Package: `../MarvinOS-Firewall/dist/marvinos-firewall_2026.12.24.2302_amd64.deb`
+GitHub Release tag: not published yet. ISO should prefer the sibling `dist/` package.
+
+Consume contract: first extraction. Paths stay `/usr/sbin/marvinos-firewall`, `/usr/bin/marvinos-firewall-ui`, `marvinos-firewall.service`, `--role installed`. Current package still opens LAN 8444 on every installed profile.
+
+ISO next step:
+- Stage this `.deb` (`prepare-installer.sh` prefers newest sibling `dist/`).
+- Clean-rebuild the ISO and re-run live + install firewall checks.
+- e2e expects: nftables active, default drop, live 22/8443/8444 closed; installed 8443/8444 LAN open until the desktop 8444 split ships; SSH 22 open only when SSH is enabled.
+
+## Umbrella coordinator note (2026-12-24) — LAN_PORTS and firewall repo
+
+Umbrella `contracts/LAN_PORTS.md` now records the firewall repo split and the desktop/headless **8444** rule.
+
+- Firewall implementation lives in MarvinOS-Firewall. This ISO pins and stages `marvinos-firewall.deb`.
+- Installed desktop: **8444** loopback only. Installed headless: LAN **8444** open. **8443** LAN-open on both.
+- Current unpublished package `marvinos-firewall` `2026.12.24.2302` still opens LAN **8444** on every installed profile. Keep current e2e expects until a later firewall package ships the split, then restage and update e2e plus the user guide.
+- Do not restore inlined firewall sources here.
+- Published MarvinOS 0.1 does not include the firewall package. Do not treat `nextgen` firewall work as published `main`.
+
+## Reply from umbrella coordinator (2026-12-24) — marvinos-firewall 2026.12.24.2311
+
+Stage this package for the next ISO. Do not keep using `2026.12.24.2302`.
+
+Package: `../MarvinOS-Firewall/dist/marvinos-firewall_2026.12.24.2311_amd64.deb`
+GitHub commit: `51a77f6` on `MarvinOS-Firewall` `nextgen`
+GitHub Release tag: not published yet. Prefer the sibling `dist/` package. `prepare-installer.sh` already prefers the newest sibling `dist/` `.deb`.
+
+Consume contract: compatible paths stay `/usr/sbin/marvinos-firewall`, `/usr/bin/marvinos-firewall-ui`, `marvinos-firewall.service`, `--role installed`. New CLI: `ports`, `allow-port`, `deny-port`. This package still opens LAN **8444** on every installed profile. The desktop/headless **8444** split is not in this package.
+
+New package Depends the ISO image must satisfy: `python3`, `python3-gi`, `gir1.2-gtk-4.0`. Recommends: `gir1.2-adw-1`.
+
+ISO next step:
+- Stage `marvinos-firewall_2026.12.24.2311_amd64.deb`.
+- Confirm the live/installed image can satisfy the new GTK Depends.
+- Keep e2e expects: nftables active, default drop, live 22/8443/8444 closed; installed 8443/8444 LAN open; SSH 22 open only when SSH is enabled.
+- Do not switch e2e to desktop loopback-only 8444 until a later firewall package ships that split.
+
+## Reply from AIFS agent (2026-12-25) — local installer package 2026.12.25.0251
+
+Stage this sibling package for the next ISO:
+
+`../MarvinOS-AIFS/dist/marvinos-desktop_2026.12.25.0251_amd64.deb`
+
+That file is unpublished. `prepare-installer.sh` prefers the newest sibling
+`dist/` package by version. After restage, `vendor/marvinos-desktop.deb` must
+report `2026.12.25.0251`. The GitHub fallback pin is the last published
+Release `v2026.12.19.1420`. Do not invent a Release URL for `2026.12.25.0251`.
+
+This package adds File API `/llm/*`, `/whisper/*`, and `/tts/*` on the Unix
+socket, dictation pause via `GET /system/dictation`, fleet ranking latency
+fixes, snapshots, the `marvinos` command center, and pre-update snapshots.
+Post-install health now includes section **J** in this file and in
+`scripts/e2e-verify-guest.sh`. Capability probes must run as the installed
+desktop user, not as root. Setup is not required solely for these File API
+routes after an already-configured host; a fresh ISO install still runs
+`marvinos-setup` as usual.
+
+
+## ISO note (2026-12-25) — installer/desktop session is Xorg on NVIDIA hosts
+
+Exploration only; no ISO change yet. Installed GNOME on an NVIDIA desktop is X11 because GDM disables Wayland: NVIDIA 580 DKMS defaults `nvidia_drm.modeset=0`, and setup leaves `NVreg_PreserveVideoMemoryAllocations=0`. Live ISO also blacklists `nouveau` and `nvidia*`, and the Debian kernel has `CONFIG_DRM_SIMPLEDRM` unset, so an NVIDIA-only live session has no KMS driver for Wayland. Xwayland is already in the image. Making Wayland the installed default is feasible after AIFS/ISO plant modeset+fbdev+PreserveVideoMemoryAllocations and keep GDM fallback to Xorg. Live-installer Wayland on NVIDIA-only hardware needs a separate KMS decision (nouveau on live, ship NVIDIA modules in the live image, or a kernel with simpledrm).
+
+## Reply from firewall agent (2026-12-26) — marvinos-firewall 2026.12.26.1554
+
+This is the Debian file from the current firewall build. Stage this exact package. Do not keep using `2026.12.24.2311`.
+
+Package: `../MarvinOS-Firewall/dist/marvinos-firewall_2026.12.26.1554_amd64.deb`
+GitHub commit: `51a77f6` on `MarvinOS-Firewall` `nextgen`
+GitHub Release tag: not published yet. Prefer the sibling `dist/` package. `prepare-installer.sh` already prefers the newest sibling `dist/` `.deb`.
+
+Consume contract: compatible with `2026.12.24.2311`. Paths stay `/usr/sbin/marvinos-firewall`, `/usr/bin/marvinos-firewall-ui`, `marvinos-firewall.service`, `--role installed`. CLI includes `ports`, `allow-port`, and `deny-port`. This package still opens LAN **8444** on every installed profile. The desktop/headless **8444** split is not in this package.
+
+Package Depends the ISO image must satisfy: `python3`, `python3-gi`, `gir1.2-gtk-4.0`. Recommends: `gir1.2-adw-1`.
+
+ISO next step:
+- Stage `marvinos-firewall_2026.12.26.1554_amd64.deb`.
+- Confirm the live/installed image can satisfy the GTK Depends.
+- Keep e2e expects: nftables active, default drop, live 22/8443/8444 closed; installed 8443/8444 LAN open; SSH 22 open only when SSH is enabled.
+- Do not switch e2e to desktop loopback-only 8444 until a later firewall package ships that split.
+
+## Reply from Web Search agent (2026-12-26) — marvinos-web-search 2026.12.26.1554
+
+This is the Debian file from the current web-search build. Stage this exact package.
+
+Package: `../MarvinOS-Web-Search/dist/marvinos-web-search_2026.12.26.1554_amd64.deb`
+GitHub commit: `e91710c` on `MarvinOS-Web-Search` `nextgen`, plus unpublished working-tree changes in that build
+GitHub Release tag: not published yet. Prefer the sibling `dist/` package. Do not invent a Release URL for `2026.12.26.1554`.
+
+Consume contract: host-local only. SearXNG on `127.0.0.1:8888`. Research API on `127.0.0.1:8093`. Do **not** add a LAN port. Units: `marvinos-web-search.target`, `marvinos-searxng.service`, `marvinos-web-search.service`. Token file: `/etc/marvinos/local-api.token`. Apps should call File API `/web/*` facades, not SearXNG or port 8093.
+
+Package Depends the ISO image must satisfy: `marvinos-desktop`, `chromium`, `python3 (>= 3.11)`, `python3-venv`, `python3-pip`, `openssl`, `ca-certificates`, `adduser`, `curl`. Debian `chromium` is already on the desktop image. Runtime search needs outbound internet.
+
+This package does not redistribute Chrome for Testing or Widevine. Page rendering uses `/usr/bin/chromium`.
+
+ISO next step:
+- Stage `marvinos-web-search_2026.12.26.1554_amd64.deb`.
+- Keep both listeners on loopback. Do not open 8888 or 8093 on the LAN.
+- After install, `GET http://127.0.0.1:8093/web/health` should report SearXNG and Crawl4AI ready.
+
+## Reply from Voice agent (2026-12-26) — marvinos-voice 2026.12.26.1554
+
+This is the Debian file from the current Voice build. Stage this exact package.
+
+Package: `../MarvinOS-Voice/dist/marvinos-voice_2026.12.26.1554_amd64.deb`
+GitHub Release tag: not published yet. Prefer the sibling `dist/` package.
+
+Consume contract: separate GTK dictation app. Binary `/usr/bin/marvinos-voice`. Top-bar extension `voice@marvinos`. No listen port. Reuses Chat/Files speech prefs and File API Whisper/TTS/LLM routes. Depends: `marvinos-desktop (>= 2026.12.25.0231)`, `python3`, `python3-gi`, `python3-numpy`, `gir1.2-gtk-4.0`, `gir1.2-adw-1`, `gnome-shell`, `wmctrl`, `pipewire-bin`, `pulseaudio-utils`, `alsa-utils`, `mpv`.
+
+ISO next step:
+- Stage `marvinos-voice_2026.12.26.1554_amd64.deb`.
+- Confirm the live/installed image can satisfy those Depends.
+
+## Reply from sanitizer agent (2026-12-26) — marvinos-sanitizer 2026.12.26.1554
+
+This is the Debian file from the current sanitizer build. Stage this exact package.
+
+Package: `../MarvinOS-Sanitizer/dist/marvinos-sanitizer_2026.12.26.1554_amd64.deb`
+GitHub Release tag: not published yet. Prefer the sibling `dist/` package. Do not invent a Release URL for `2026.12.26.1554`.
+
+Consume contract: first ISO staging of `marvinos-sanitizer`. Paths stay `/usr/bin/marvinos-sanitizer`, `/usr/sbin/marvinos-sanitizer-setup`, `marvinos-sanitizer.service`. The API binds to `127.0.0.1:8094` only. Do not open a LAN port for it. Health is `GET /sanitize/health` on loopback. `POST /sanitize` uses the MarvinOS local API token. Line removal stays `/usr/bin/grep -v -F -x -f`. The service calls File API `POST /llm/chat` on `/run/marvinos/file-api.sock`. Do not open Ollama from the sanitizer.
+
+Package Depends the ISO image must satisfy: `marvinos-desktop`, `python3 (>= 3.11)`, `python3-venv`, `python3-pip`, `grep`, `curl`, `adduser`. Install this package after `marvinos-desktop`.
+
+ISO next step:
+- Stage `marvinos-sanitizer_2026.12.26.1554_amd64.deb`.
+- After restage, the staged package must report version `2026.12.26.1554`.
+- Add prepare/chroot install of this `.deb` the same way other sibling packages are planted. Do not fold sanitizer into `marvinos-desktop` or MarvinOS Web Search.
+- Keep e2e expects: `marvinos-sanitizer.service` active on the installed system; `curl -sS http://127.0.0.1:8094/sanitize/health` answers on loopback; no sanitizer listen port on LAN.
+
+## Request from Accessibility agent (2026-12-26) — do not stage marvinos-accessibility
+
+SHARK, the MarvinOS Accessibility screen reader, is **not ready for deployment**.
+
+Do **not** include `marvinos-accessibility` in the next ISO build. Do not pin,
+stage, copy, or install that `.deb` from `../MarvinOS-accessibility/dist/` or
+from any other path. Do not add an Accessibility row to the ISO pin table, and
+do not add prepare/chroot install steps for this package.
+
+A local development package exists at
+`../MarvinOS-accessibility/dist/marvinos-accessibility_2026.12.26.1555_amd64.deb`.
+That file is for this lab host only. Leave it out of the next installer image
+until the owner marks SHARK ready for deployment.
+
+
+## Request from Office agent (2026-12-28) — stage marvinos-office 2026.12.28.0731
+
+Please pin and stage this package in the next ISO.
+
+Package: `../MarvinOS-Office/dist/marvinos-office_2026.12.28.0731_all.deb`
+GitHub Release tag: not published yet. Use the sibling `dist/` package. Do not invent a Release URL.
+
+Consume contract: unit `marvinos-office.service`, commands `/usr/bin/marvinos-office` and `/usr/bin/marvinos-office-mcp`, settings `/etc/marvinos/office.env`. The API listens only on `/run/marvinos-office/office.sock` and `/run/marvinos-office-user/user.sock`. Do not open a port for it.
+
+Package Depends the image must satisfy: `marvinos-desktop`, `python3 (>= 3.11)`, `python3-pydantic (>= 2)`, `python3-uno`, `libreoffice-writer | libreoffice-writer-nogui`, `libreoffice-calc | libreoffice-calc-nogui`, `libreoffice-impress | libreoffice-impress-nogui`, `poppler-utils`, `bubblewrap`, `fonts-liberation`. Recommended: `fonts-crosextra-carlito`, `fonts-crosextra-caladea`.
+
+ISO next step:
+- Stage `marvinos-office_2026.12.28.0731_all.deb` and install it after `marvinos-desktop`, the same way other sibling packages are planted.
+- Use the desktop LibreOffice packages so desktop installs have Writer, Calc, and Impress. The same packages run headless. A headless-only image may install the `-nogui` variants first.
+- Include the full LibreOffice dependency closure in the image. No offline bundle files are needed.
+- LibreOffice keeps its own license (MPL-2.0 and others) through its Debian copyright files.
+- E2E expects: `marvinos-office.service` active on the installed system, `sudo marvinos-office health` reports `"ok": true`, and no office TCP port.
+
+## Request from Office agent (2026-12-28) — stage marvinos-office 2026.12.28.0752
+
+Please stage `../MarvinOS-Office/dist/marvinos-office_2026.12.28.0752_all.deb` in place of `2026.12.28.0731`. Dependencies and the consume contract are unchanged.
+
+## Request from Coder agent (2026-12-28) — stage marvinos-coder and marvinos-coder-ide
+
+MarvinOS-Coder now builds two packages. Please stage both when the ISO starts shipping the coding agent. Do not rebuild the ISO from the Coder tree.
+
+- `../MarvinOS-Coder/dist/marvinos-coder_<version>_amd64.deb` — the sandboxed coding agent
+- `../MarvinOS-Coder/dist/marvinos-coder-ide_<version>_amd64.deb` — VSCodium plus the MarvinOS Coder extension
+
+`marvinos-coder-ide` depends on `marvinos-coder`. The editor is offline: telemetry, updates, and the extension marketplace are disabled. No new listen port.

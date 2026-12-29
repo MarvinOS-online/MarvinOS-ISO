@@ -30,6 +30,10 @@ mkdir -p "${LIST_DIR}"
   echo "openssh-server"
   # Couples with openssh; apply-install-profile enables/disables both from Extras.
   echo "fail2ban"
+  # Phase one: default-deny host firewall + firmware updates (CLI on every profile).
+  echo "nftables"
+  echo "fwupd"
+  echo "fwupd-amd64-signed"
   # Compressed RAM swap (zramswap.service enabled via includes + services-systemd).
   echo "zram-tools"
   echo "network-manager"
@@ -95,6 +99,8 @@ gnome-browser-connector
 gnome-software
 gnome-software-plugin-deb
 gnome-software-plugin-flatpak
+gnome-firmware
+pkexec
 chromium
 network-manager
 network-manager-gnome

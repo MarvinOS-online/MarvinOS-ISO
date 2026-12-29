@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=MarvinOS Firmware
+Comment=Check BIOS, SSD, and device firmware
+Exec=marvinos-firmware
+Icon=marvinos-logo
+Terminal=false
+Categories=System;Settings;
+StartupNotify=true

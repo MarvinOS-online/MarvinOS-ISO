@@ -1,0 +1,10 @@
+[Unit]
+Description=Revoke MarvinOS timed passwordless sudo at boot
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/marvinos-timed-sudo expire-boot
+
+[Install]
+WantedBy=multi-user.target

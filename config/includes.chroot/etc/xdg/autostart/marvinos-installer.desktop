@@ -4,7 +4,7 @@ Version=1.0
 Name=MarvinOS Installer
 Comment=Install MarvinOS to disk (live medium only)
 # Only auto-launch on the live ISO — not after Calamares installs to disk
-Exec=sh -c 'grep -qs boot=live /proc/cmdline || exit 0; exec calamares-install-marvinos'
+Exec=/usr/sbin/marvinos-live-autostart installer
 Icon=marvinos-logo
 Terminal=false
 Categories=Qt;System;

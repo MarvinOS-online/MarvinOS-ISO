@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Live-ISO rescue: pick a snapshot and restore the installed client.
+# Restore itself is AIFS marvinos-snapshot-rescue. This wrapper only launches
+# that UI on the live desktop and reports the result.
+set -euo pipefail
+
+have_gui() {
+  command -v zenity >/dev/null 2>&1 || return 1
+  [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]
+}
+
+gui_msg() {
+  local kind="$1"
+  local text="$2"
+  echo "$text" >&2
+  if have_gui; then
+    zenity --"$kind" --title="MarvinOS Rescue" --width=460 --text="$text" || true
+  fi
+}
+
+is_live() {
+  grep -qs 'boot=live' /proc/cmdline 2>/dev/null && return 0
+  [[ -d /lib/live/mount/medium || -d /run/live/medium || -d /lib/live/mount ]]
+}
+
+if ! is_live; then
+  gui_msg error $'MarvinOS Rescue runs from the live USB or DVD.\nBoot the install media and choose MarvinOS Rescue.'
+  exit 1
+fi
+
+rescue_bin=""
+for cand in /usr/bin/marvinos-snapshot-rescue /opt/marvinos/native/bin/marvinos-snapshot-rescue; do
+  if [[ -x "$cand" ]]; then
+    rescue_bin="$cand"
+    break
+  fi
+done
+
+if [[ -z "$rescue_bin" ]]; then
+  gui_msg error $'This live image cannot restore snapshots.\nThe installed marvinos-desktop package does not include marvinos-snapshot-rescue.'
+  exit 1
+fi
+
+if have_gui; then
+  # Root zenity on the live GNOME session needs XWayland.
+  export GDK_BACKEND="${GDK_BACKEND:-x11}"
+  if [[ -z "${DISPLAY:-}" ]]; then
+    export DISPLAY=:0
+  fi
+  # Root GTK on GNOME is more reliable through XWayland than native Wayland.
+  unset WAYLAND_DISPLAY || true
+  if command -v xhost >/dev/null 2>&1; then
+    xhost +si:localuser:root >/dev/null 2>&1 || true
+  fi
+fi
+
+run_as_root() {
+  local -a env_args=(
+    "DISPLAY=${DISPLAY:-}"
+    "WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-}"
+    "XAUTHORITY=${XAUTHORITY:-}"
+    "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-}"
+    "GDK_BACKEND=${GDK_BACKEND:-x11}"
+    "HOME=${HOME:-/root}"
+  )
+  if [[ "$(id -u)" -eq 0 ]]; then
+    /usr/bin/env "${env_args[@]}" "$rescue_bin" "$@"
+  elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    sudo -n /usr/bin/env "${env_args[@]}" "$rescue_bin" "$@"
+  else
+    if command -v xhost >/dev/null 2>&1; then
+      xhost +si:localuser:root >/dev/null 2>&1 || true
+    fi
+    pkexec /usr/bin/env "${env_args[@]}" "$rescue_bin" "$@"
+  fi
+}
+
+interactive=0
+if [[ $# -eq 0 ]]; then
+  interactive=1
+fi
+
+out="$(mktemp)"
+err="$(mktemp)"
+cleanup() { rm -f "$out" "$err"; }
+trap cleanup EXIT
+
+ec=0
+set +e
+run_as_root "$@" >"$out" 2>"$err"
+ec=$?
+set -e
+
+if [[ -s "$out" ]]; then
+  cat "$out"
+fi
+if [[ -s "$err" ]]; then
+  cat "$err" >&2
+fi
+
+if [[ "$ec" -eq 0 ]]; then
+  if [[ "$interactive" -eq 1 ]] && have_gui; then
+    summary="$(tr '\n' ' ' <"$out" | sed 's/[[:space:]]\+/ /g')"
+    if [[ -z "$summary" ]]; then
+      summary="Snapshot restored. Reboot this machine to start the restored system."
+    fi
+    zenity --info --title="MarvinOS Rescue" --width=460 --text="$summary" || true
+    if zenity --question --title="MarvinOS Rescue" --width=360 \
+      --text="Reboot now into the restored system?" \
+      --ok-label=Reboot --cancel-label=Later; then
+      if [[ "$(id -u)" -eq 0 ]]; then
+        systemctl reboot || reboot
+      elif sudo -n true 2>/dev/null; then
+        sudo -n systemctl reboot || sudo -n reboot
+      else
+        systemctl reboot || reboot
+      fi
+    fi
+  fi
+  exit 0
+fi
+
+if [[ "$interactive" -eq 1 ]] && have_gui; then
+  detail="$(tr '\n' ' ' <"$err" | sed 's/[[:space:]]\+/ /g')"
+  if [[ -z "$detail" ]]; then
+    detail="Rescue did not restore a snapshot."
+  fi
+  zenity --error --title="MarvinOS Rescue" --width=460 --text="$detail" || true
+fi
+exit "$ec"

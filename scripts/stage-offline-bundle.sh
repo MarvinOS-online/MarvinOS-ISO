@@ -11,7 +11,7 @@
 #   MARVINOS_NVIDIA_RUN          default /var/cache/marvinos/nvidia/NVIDIA-Linux-x86_64-580.196.11.run
 #   MARVINOS_VISION_SRC          default /opt/MarvinOS_Data/models/vision
 #   MARVINOS_WHISPER_SRC         default /opt/MarvinOS_Data/whisper/models--Systran--faster-whisper-small
-#   MARVINOS_AIFS_ROOT           default ../fitlab-core-main
+#   MARVINOS_AIFS_ROOT           default ../MarvinOS-AIFS
 #   MARVINOS_OFFLINE_SKIP_NVIDIA_OPEN=1  skip apt-download of nvidia-open debs
 #   MARVINOS_OFFLINE_SKIP_PIP=1          skip pip wheel download
 #   MARVINOS_QDRANT_VER          default v1.13.4
@@ -26,7 +26,7 @@ BINARY_OUT="${ROOT}/config/includes.binary/marvinos-offline"
 : "${MARVINOS_NVIDIA_VER:=580.196.11}"
 : "${MARVINOS_VISION_SRC:=/opt/MarvinOS_Data/models/vision}"
 : "${MARVINOS_WHISPER_SRC:=/opt/MarvinOS_Data/whisper/models--Systran--faster-whisper-small}"
-: "${MARVINOS_AIFS_ROOT:=${ROOT}/../fitlab-core-main}"
+: "${MARVINOS_AIFS_ROOT:=${ROOT}/../MarvinOS-AIFS}"
 : "${MARVINOS_QDRANT_VER:=v1.13.4}"
 : "${MARVINOS_OLLAMA_BIN:=/usr/local/bin/ollama}"
 : "${MARVINOS_OLLAMA_LIB:=/usr/local/lib/ollama}"

@@ -31,7 +31,7 @@ apt-get install -y --no-install-recommends \
   2>/dev/null || true
 
 # Hide almost everything from the app grid; keep installer + disks (+ terminal for rescue)
-keep='calamares-install-marvinos.desktop|org.gnome.DiskUtility.desktop|org.gnome.Terminal.desktop|marvinos-finish-setup.desktop'
+keep='calamares-install-marvinos.desktop|marvinos-rescue.desktop|org.gnome.DiskUtility.desktop|org.gnome.Terminal.desktop|marvinos-finish-setup.desktop'
 for desk in /usr/share/applications/*.desktop; do
   [ -f "$desk" ] || continue
   base=$(basename "$desk")
@@ -49,6 +49,7 @@ done
 # Always show these
 for show in \
   /usr/share/applications/calamares-install-marvinos.desktop \
+  /usr/share/applications/marvinos-rescue.desktop \
   /usr/share/applications/org.gnome.DiskUtility.desktop
 do
   if [ -f "$show" ]; then
@@ -68,19 +69,23 @@ do
   fi
 done
 
-# Skel: mark initial setup done; Desktop only installer + disks (+ finish note for post-install)
+# Skel: mark initial setup done; Desktop installer + rescue + disks
 mkdir -p /etc/skel/Desktop /etc/skel/.config
 echo yes > /etc/skel/.config/gnome-initial-setup-done
 if [ -f /usr/share/applications/calamares-install-marvinos.desktop ]; then
   install -m 0755 /usr/share/applications/calamares-install-marvinos.desktop \
     /etc/skel/Desktop/MarvinOS-Installer.desktop
 fi
+if [ -f /usr/share/applications/marvinos-rescue.desktop ]; then
+  install -m 0755 /usr/share/applications/marvinos-rescue.desktop \
+    /etc/skel/Desktop/MarvinOS-Rescue.desktop
+fi
 if [ -f /usr/share/applications/org.gnome.DiskUtility.desktop ]; then
   install -m 0755 /usr/share/applications/org.gnome.DiskUtility.desktop \
     /etc/skel/Desktop/Disks.desktop
 fi
 
-# Compile dconf defaults (favorites = installer + disks)
+# Compile dconf defaults (favorites = installer + rescue + disks)
 if command -v dconf >/dev/null 2>&1; then
   mkdir -p /etc/dconf/db
   dconf update 2>/dev/null || true
@@ -89,6 +94,15 @@ fi
 # Autostart installer on graphical login (live + first boot until removed by packages module)
 if [ -f /etc/xdg/autostart/marvinos-installer.desktop ]; then
   chmod 0644 /etc/xdg/autostart/marvinos-installer.desktop
+fi
+if [ -f /etc/xdg/autostart/marvinos-rescue.desktop ]; then
+  chmod 0644 /etc/xdg/autostart/marvinos-rescue.desktop
+fi
+if [ -x /usr/bin/marvinos-rescue ]; then
+  chmod 0755 /usr/bin/marvinos-rescue
+fi
+if [ -f /usr/sbin/marvinos-live-autostart ]; then
+  chmod 0755 /usr/sbin/marvinos-live-autostart
 fi
 
 # Chromium: remove Debian.org homepage / bookmarks (package may overwrite includes).

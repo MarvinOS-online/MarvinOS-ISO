@@ -1,0 +1,28 @@
+#!/bin/bash
+# Firmware check wrapper. Does not replace the NVIDIA driver.
+set -euo pipefail
+
+if ! command -v fwupdmgr >/dev/null 2>&1; then
+  echo "fwupdmgr is not installed" >&2
+  exit 1
+fi
+
+run_check() {
+  echo "MarvinOS firmware devices:"
+  fwupdmgr get-devices --no-unreported-check || fwupdmgr get-devices || true
+  echo
+  echo "Refreshing metadata needs the network (LVFS). First install does not."
+  if fwupdmgr refresh --force >/dev/null 2>&1; then
+    fwupdmgr get-updates || true
+  else
+    echo "Could not refresh firmware metadata. Connect to the network and retry."
+  fi
+}
+
+if [[ "${1:-}" == "--cli" ]] || ! command -v zenity >/dev/null 2>&1 || [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+  run_check
+  exit 0
+fi
+
+out="$(run_check 2>&1 || true)"
+zenity --info --title="MarvinOS Firmware" --width=640 --text="$out" || true

@@ -1,0 +1,26 @@
+#!/bin/sh
+# Enable phase-one image policy: firewall, live SSH closed, timed-sudo boot revoke.
+set -e
+
+chmod 0755 /usr/sbin/marvinos-timed-sudo \
+  /usr/bin/marvinos-timed-sudo-ui \
+  /usr/bin/marvinos-firmware 2>/dev/null || true
+
+mkdir -p /etc/marvinos/firewall.d /var/lib/marvinos /var/log/marvinos
+
+systemctl enable nftables.service 2>/dev/null || true
+systemctl enable marvinos-firewall.service 2>/dev/null || true
+systemctl enable marvinos-timed-sudo-boot.service 2>/dev/null || true
+
+# Live image ships OpenSSH, but live SSH stays closed unless a lab marker exists.
+systemctl disable ssh.service 2>/dev/null || systemctl disable ssh 2>/dev/null || true
+systemctl disable ssh.socket 2>/dev/null || true
+systemctl mask ssh.service 2>/dev/null || true
+systemctl mask ssh.socket 2>/dev/null || true
+systemctl disable fail2ban.service 2>/dev/null || true
+
+# Do not refresh LVFS during image build or first offline boot.
+systemctl disable fwupd-refresh.timer 2>/dev/null || true
+systemctl disable fwupd-refresh.service 2>/dev/null || true
+
+echo "MarvinOS phase-one firewall/fwupd/timed-sudo hooks applied"

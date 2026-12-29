@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=MarvinOS Rescue
+GenericName=MarvinOS Rescue
+Exec=marvinos-rescue
+Comment=Restore this client from a MarvinOS snapshot
+Keywords=marvinos;rescue;snapshot;restore;recovery
+Icon=marvinos-logo
+Terminal=false
+Categories=System;
+StartupNotify=true

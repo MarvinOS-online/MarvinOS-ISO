@@ -1,0 +1,35 @@
+#!/bin/bash
+# Desktop wrapper for timed passwordless sudo.
+set -euo pipefail
+
+warn=$'Passwordless sudo is insecure.\nA timed grant lets commands run as administrator without a password until it expires or you revoke it.\nThis is separate from the install-time testing extra.'
+
+if ! command -v zenity >/dev/null 2>&1; then
+  exec sudo marvinos-timed-sudo status
+fi
+
+status="$(sudo -n marvinos-timed-sudo status 2>/dev/null || pkexec /usr/sbin/marvinos-timed-sudo status)"
+choice="$(zenity --list --title="MarvinOS timed sudo" --width=520 --height=340 \
+  --text="${warn}\n\n${status}" \
+  --column="Action" \
+  "Show status" \
+  "Grant for 15 minutes" \
+  "Grant for 1 hour" \
+  "Grant until reboot" \
+  "Revoke now" || true)"
+
+grant() {
+  local duration="$1"
+  zenity --warning --title="MarvinOS timed sudo" --width=420 --text="$warn" || true
+  pkexec /usr/sbin/marvinos-timed-sudo grant "$duration"
+}
+
+case "$choice" in
+  "Show status")
+    zenity --info --title="MarvinOS timed sudo" --width=420 --text="$status" || true
+    ;;
+  "Grant for 15 minutes") grant 15m ;;
+  "Grant for 1 hour") grant 1h ;;
+  "Grant until reboot") grant reboot ;;
+  "Revoke now") pkexec /usr/sbin/marvinos-timed-sudo revoke ;;
+esac

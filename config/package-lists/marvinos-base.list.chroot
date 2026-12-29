@@ -6,6 +6,9 @@ user-setup
 sudo
 openssh-server
 fail2ban
+nftables
+fwupd
+fwupd-amd64-signed
 zram-tools
 network-manager
 curl

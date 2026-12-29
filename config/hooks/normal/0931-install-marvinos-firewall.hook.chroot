@@ -1,0 +1,19 @@
+#!/bin/sh
+# Install the staged MarvinOS firewall package into the live/installed squashfs.
+set -e
+echo "Installing MarvinOS firewall (marvinos-firewall) into live system"
+
+DEB=/usr/local/share/marvinos/packages/marvinos-firewall.deb
+if [ ! -f "$DEB" ]; then
+  echo "WARNING: $DEB missing — marvinos-firewall will not be preinstalled" >&2
+  exit 0
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get install -y "$DEB" || {
+  echo "apt install failed; trying with --fix-broken" >&2
+  apt-get install -y -f
+  apt-get install -y "$DEB"
+}
+
+echo "marvinos-firewall install complete."

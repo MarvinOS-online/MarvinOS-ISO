@@ -1,9 +1,11 @@
 #!/bin/sh
-# Relabel GRUB boot entries (syslinux uses config/bootloaders templates).
+# Relabel GRUB/syslinux boot entries and add MarvinOS Rescue.
 # live-build hardcodes "Live system …" into grub.cfg; rename to Installer.
+# Rescue boots the same live session with marvinos.rescue=1 so the desktop
+# opens the snapshot restore UI instead of Calamares.
 set -e
 
-for f in boot/grub/grub.cfg isolinux/live.cfg isolinux/menu.cfg; do
+for f in boot/grub/grub.cfg boot/grub/loopback.cfg isolinux/live.cfg isolinux/menu.cfg; do
   [ -f "$f" ] || continue
   sed -i \
     -e 's/Live system/MarvinOS Installer/g' \
@@ -11,4 +13,93 @@ for f in boot/grub/grub.cfg isolinux/live.cfg isolinux/menu.cfg; do
     "$f"
 done
 
-echo "Boot menu labels set to MarvinOS Installer"
+# Insert a GRUB rescue entry after the default installer menuentry.
+# loopback.cfg sources grub.cfg, so only patch grub.cfg for GRUB.
+insert_grub_rescue() {
+  f="$1"
+  [ -f "$f" ] || return 0
+  grep -q 'MarvinOS Rescue' "$f" && return 0
+  tmp="${f}.rescue.$$"
+  awk '
+    BEGIN { inserted=0; capture=0; linux=""; initrd="" }
+    {
+      print
+      if (!inserted && $0 ~ /^menuentry "MarvinOS Installer \(amd64\)"/ && $0 !~ /fail-safe/) {
+        capture=1
+        next
+      }
+      if (capture && $0 ~ /^[[:space:]]*linux[[:space:]]/) {
+        linux=$0
+        next
+      }
+      if (capture && $0 ~ /^[[:space:]]*initrd[[:space:]]/) {
+        initrd=$0
+        next
+      }
+      if (capture && $0 ~ /^}/) {
+        if (linux != "" && initrd != "") {
+          sub(/[[:space:]]+$/, "", linux)
+          print ""
+          print "menuentry \"MarvinOS Rescue (amd64)\" --hotkey=r {"
+          print linux " marvinos.rescue=1"
+          print initrd
+          print "}"
+          inserted=1
+        }
+        capture=0
+      }
+    }
+    END {
+      if (!inserted) {
+        print "WARNING: could not insert MarvinOS Rescue GRUB entry" > "/dev/stderr"
+      }
+    }
+  ' "$f" > "$tmp"
+  mv "$tmp" "$f"
+}
+
+insert_grub_rescue boot/grub/grub.cfg
+
+# Syslinux: live.cfg.in already has a rescue label on new builds. Keep a
+# fallback so an older generated live.cfg still grows the entry.
+insert_syslinux_rescue() {
+  f="$1"
+  [ -f "$f" ] || return 0
+  grep -q 'MarvinOS Rescue' "$f" && return 0
+  tmp="${f}.rescue.$$"
+  awk '
+    BEGIN { inserted=0; capture=0; linux=""; initrd=""; append="" }
+    {
+      print
+      if (!inserted && $0 ~ /^label live-/ && $0 !~ /failsafe/ && $0 !~ /rescue/) {
+        capture=1
+        next
+      }
+      if (capture && $0 ~ /^[[:space:]]*linux[[:space:]]/) {
+        linux=$0
+        next
+      }
+      if (capture && $0 ~ /^[[:space:]]*initrd[[:space:]]/) {
+        initrd=$0
+        next
+      }
+      if (capture && $0 ~ /^[[:space:]]*append[[:space:]]/) {
+        append=$0
+        print ""
+        print "label live-amd64-rescue"
+        print "	menu label ^MarvinOS Rescue (amd64)"
+        print linux
+        print initrd
+        sub(/[[:space:]]+$/, "", append)
+        print append " marvinos.rescue=1"
+        inserted=1
+        capture=0
+      }
+    }
+  ' "$f" > "$tmp"
+  mv "$tmp" "$f"
+}
+
+insert_syslinux_rescue isolinux/live.cfg
+
+echo "Boot menu labels set to MarvinOS Installer; rescue entry added"

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=MarvinOS Rescue
+Comment=Restore a MarvinOS snapshot (live rescue boot only)
+Exec=/usr/sbin/marvinos-live-autostart rescue
+Icon=marvinos-logo
+Terminal=false
+Categories=System;
+OnlyShowIn=GNOME;
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=3
+X-GNOME-Autostart-Phase=Application
+NoDisplay=true

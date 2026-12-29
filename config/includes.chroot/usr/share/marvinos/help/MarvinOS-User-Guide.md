@@ -58,6 +58,7 @@ or VRAM is insufficient.
    GitHub split parts: [DOWNLOAD.md](https://github.com/MarvinOS-online/MarvinOS-ISO/blob/main/docs/DOWNLOAD.md).
 2. Write it to a USB stick or attach it as a VM DVD.
 3. Boot the installer. On the MarvinOS GRUB menu, choose **MarvinOS Installer** and press Enter.
+   To restore a snapshot, choose **MarvinOS Rescue** instead. Rescue asks for the disk passphrase, lists snapshots, and restores the one you select.
 4. Complete Calamares:
    - Language, location, and keyboard
    - License page: read AGPLv3, the AS-IS notice, and NVIDIA / CUDA texts, then check the one accept box
@@ -87,9 +88,9 @@ selected, off when the disk is not encrypted. You can still change the checkbox.
 |---|---|---|
 | Full Graphical Desktop | on | GNOME, Snap, Flatpak/Flathub, GNOME Accessories, Chromium, non-free firmware |
 | Headless | off | No GNOME. Console and SSH only. Forces OpenSSH and fail2ban |
-| OpenSSH server (+ fail2ban) | off on desktop | Remote login. Always on for headless |
+| OpenSSH server (+ fail2ban) | off on desktop | Remote login on the LAN. Always on for headless |
 | Random-wipe before encrypt | follows Encrypt | Slow overwrite before LUKS |
-| Passwordless sudo | off | Insecure; testing only |
+| Passwordless sudo | off | Insecure; testing only. This is not the later timed grant |
 
 ### Keep the install media inserted
 
@@ -326,6 +327,42 @@ curl --unix-socket /run/marvinos/file-api.sock http://localhost/health
 
 SSH is enabled automatically on headless. fail2ban is enabled with it.
 
+## Firewall, firmware, and timed sudo
+
+MarvinOS is a home or lab system. After install the host firewall drops
+unexpected inbound traffic. The Web Console on port **8444** and the peer
+gateway on port **8443** stay reachable for anybody on the local network.
+SSH on port **22** is open on the local network only when SSH is installed.
+Do not publish these ports on the public internet. Opening SSH does not make
+MarvinOS an internet server.
+
+Desktop:
+
+- Settings folder → **MarvinOS Firewall** to see status, enable SSH, or restore defaults
+- Settings folder → **Firmware** or **MarvinOS Firmware** to check BIOS, SSD, and device firmware
+- Settings folder → **MarvinOS Timed Sudo** for a temporary passwordless grant
+
+Headless or SSH:
+
+```bash
+sudo marvinos-firewall status
+sudo marvinos-firewall allow ssh
+sudo marvinos-firewall deny ssh
+fwupdmgr get-devices
+sudo marvinos-timed-sudo status
+sudo marvinos-timed-sudo grant 15m
+sudo marvinos-timed-sudo revoke
+```
+
+Firmware checks and updates need the network. First install does not wait for
+firmware metadata. Firmware updates are separate from the NVIDIA driver and
+from the MokManager enrollment screen.
+
+Timed passwordless sudo is off after install. A grant lasts 15 minutes, 1 hour,
+or until reboot. It asks for the administrator password first, logs the grant,
+and can be revoked. The install-time passwordless sudo checkbox is a different,
+permanent testing extra.
+
 ## Compressed RAM swap (zram)
 
 MarvinOS enables `zramswap` so memory pressure uses compressed RAM swap instead
@@ -388,6 +425,11 @@ readable, then search for `MarvinOS User Guide`. If the file is missing, run
 LUKS cannot be unlocked without the passphrase or a backup key. There is no
 reset from the login screen.
 
+**The installed system will not boot, or you need an earlier snapshot.**  
+Boot the MarvinOS USB or DVD, choose **MarvinOS Rescue**, unlock the disk, pick
+a snapshot, and restore it. Then reboot. Snapshots can also be restored from
+MarvinOS Files on a system that still boots.
+
 **Forgot the login password.**  
 Use another admin account, or boot recovery media. Disk encryption still has to
 be unlocked first.
@@ -444,7 +486,11 @@ No. Indexing, search, and Ask run on your machines and paired peers.
 Keep this guide in `/home/MarvinOS-<volume-uuid>/`, let indexing finish, then ask Chat.
 
 **Is passwordless sudo recommended?**  
-No. It is a testing option on the Extras page.
+No. The Extras checkbox is a permanent testing option. A later timed grant is
+also insecure and expires or can be revoked.
+
+**Is the firewall a public-server setting?**  
+No. MarvinOS is for a home or lab network. Ports 8443 and 8444 stay on the LAN.
 
 **Is disk encryption on by default?**  
 Yes. Root is LUKS + Btrfs. `/boot` stays unencrypted.

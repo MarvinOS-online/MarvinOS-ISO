@@ -212,7 +212,11 @@ def enroll_mok(s) -> bool:
     while time.time() < deadline:
         t, png = shot(s, "mok")
         save_phase(png, "18_mok_manager.png", overwrite=True)
-        tl = t
+        # Tesseract often splits MokManager words ("cont inue boot").
+        tl = " ".join(t.replace("cont inue", "continue").split())
+        if is_luks(tl) or "gnu grub" in tl or is_login(tl) or is_setup_splash(tl):
+            print("MOK_LEFT_MANAGER", flush=True)
+            return False
         if "press any key" in tl or "booting in" in tl:
             print("MOK_ANY_KEY", flush=True)
             key(s, "ret", pause=0.8)
@@ -236,13 +240,19 @@ def enroll_mok(s) -> bool:
             key(s, "ret", pause=0.8)
             stage = "password"
             continue
-        if stage == "password" and "password" in tl:
+        # Tesseract often misses the low-contrast "Password:" box on the blue
+        # MokManager screen even though the title still reads "Enroll the key(s)?".
+        if stage == "password" and (
+            "password" in tl or "enroll the key" in tl or "password:" in tl
+        ):
             print("MOK_PASSWORD", flush=True)
             type_text(s, MOK_PW)
             key(s, "ret", pause=1.0)
             stage = "reboot"
             continue
-        if stage == "reboot" and "reboot" in tl and "enroll mok" not in tl:
+        if stage == "reboot" and (
+            "reboot" in tl or "perform mok management" in tl
+        ) and "enroll mok" not in tl:
             print("MOK_REBOOT", flush=True)
             key(s, "ret", pause=1.5)
             print("MOK_ENROLL_DONE", flush=True)

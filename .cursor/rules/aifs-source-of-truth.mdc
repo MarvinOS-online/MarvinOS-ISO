@@ -9,13 +9,13 @@ Do **not** edit AIFS application/setup code unless the user explicitly asks.
 
 Out of bounds by default:
 
-- Changing product sources under `../fitlab-core-main` / MarvinOS-AIFS
+- Changing product sources under `../MarvinOS-AIFS`
 - Rebuilding or replacing `marvinos-desktop_*.deb` **without** user authorization
 
 Allowed always:
 
 - Read AIFS as reference
-- Append bug notes / questions to `../fitlab-core-main/AGENTS.md` for that
+- Append bug notes / questions to `../MarvinOS-AIFS/AGENTS.md` for that
   repo’s coding agent
 - Implement ISO/Calamares/overlays only in **this** `MarvinOS/` tree
 

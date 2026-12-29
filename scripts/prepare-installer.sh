@@ -17,7 +17,7 @@ source "${ROOT}/config.env"
 if [[ "${MARVINOS_DESKTOP_DEB}" != /* ]]; then
   MARVINOS_DESKTOP_DEB="${ROOT}/${MARVINOS_DESKTOP_DEB}"
 fi
-AIFS_SRC_DIR="${MARVINOS_AIFS_SOURCE_DIR:-${FITLAB_SOURCE_DIR:-../fitlab-core-main}}"
+AIFS_SRC_DIR="${MARVINOS_AIFS_SOURCE_DIR:-${FITLAB_SOURCE_DIR:-../MarvinOS-AIFS}}"
 if [[ "${AIFS_SRC_DIR}" != /* ]]; then
   # Prefer sibling of the real project tree (not the bind-mount path).
   if [[ -d "${PROJECT_ROOT}/${AIFS_SRC_DIR}" ]]; then
@@ -39,19 +39,60 @@ echo "==> Preparing installer (MarvinOS AIFS + Calamares)"
 
 mkdir -p "${ROOT}/vendor" "${PKGDIR}" "${HOOK_DIR}"
 
-# Prefer newest marvinos-desktop deb from sibling AIFS project when available
-latest="$(ls -1t "${MARVINOS_DESKTOP_DEB_SOURCE}"/marvinos-desktop_*_amd64.deb 2>/dev/null | head -1 || true)"
+# Prefer the newest-version marvinos-desktop deb from the sibling AIFS project.
+# Compare package Version, not only mtime, so a touched vendor copy cannot
+# hide a newer AIFS dist build.
+latest=""
+latest_ver=""
+shopt -s nullglob
+for cand in "${MARVINOS_DESKTOP_DEB_SOURCE}"/marvinos-desktop_*_amd64.deb; do
+  cand_ver=""
+  if command -v dpkg-deb >/dev/null 2>&1; then
+    cand_ver="$(dpkg-deb -f "${cand}" Version 2>/dev/null || true)"
+  fi
+  if [[ -z "${latest}" ]]; then
+    latest="${cand}"
+    latest_ver="${cand_ver}"
+    continue
+  fi
+  if [[ -n "${cand_ver}" && -n "${latest_ver}" ]] \
+    && command -v dpkg >/dev/null 2>&1 \
+    && dpkg --compare-versions "${cand_ver}" gt "${latest_ver}"; then
+    latest="${cand}"
+    latest_ver="${cand_ver}"
+  elif [[ -z "${cand_ver}" || -z "${latest_ver}" ]] && [[ "${cand}" -nt "${latest}" ]]; then
+    latest="${cand}"
+    latest_ver="${cand_ver}"
+  fi
+done
+shopt -u nullglob
 if [[ -n "${latest}" ]]; then
-  if [[ ! -f "${MARVINOS_DESKTOP_DEB}" ]] || [[ "${latest}" -nt "${MARVINOS_DESKTOP_DEB}" ]]; then
+  copy_latest=0
+  if [[ ! -f "${MARVINOS_DESKTOP_DEB}" ]]; then
+    copy_latest=1
+  elif command -v dpkg-deb >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then
+    vendor_ver="$(dpkg-deb -f "${MARVINOS_DESKTOP_DEB}" Version 2>/dev/null || true)"
+    if [[ -n "${latest_ver}" && -n "${vendor_ver}" ]] \
+      && dpkg --compare-versions "${latest_ver}" gt "${vendor_ver}"; then
+      copy_latest=1
+    elif [[ -z "${latest_ver}" || -z "${vendor_ver}" ]] && [[ "${latest}" -nt "${MARVINOS_DESKTOP_DEB}" ]]; then
+      copy_latest=1
+    fi
+  elif [[ "${latest}" -nt "${MARVINOS_DESKTOP_DEB}" ]]; then
+    copy_latest=1
+  fi
+  if [[ "${copy_latest}" -eq 1 ]]; then
     echo "    updating marvinos-desktop deb from ${latest}"
     cp -f "${latest}" "${MARVINOS_DESKTOP_DEB}"
+  else
+    echo "    keeping vendor marvinos-desktop.deb (sibling ${latest} is not newer)"
   fi
 fi
 
 # Else fetch from GitHub Releases (MarvinOS-online/MarvinOS-AIFS)
 if [[ ! -f "${MARVINOS_DESKTOP_DEB}" ]]; then
   : "${MARVINOS_AIFS_REPO:=MarvinOS-online/MarvinOS-AIFS}"
-  : "${MARVINOS_AIFS_RELEASE_TAG:=v2026.12.08.1953}"
+  : "${MARVINOS_AIFS_RELEASE_TAG:=v2026.12.19.1420}"
   echo "    no local deb; fetching from GitHub ${MARVINOS_AIFS_REPO} (${MARVINOS_AIFS_RELEASE_TAG})"
   tmpdir="$(mktemp -d)"
   if command -v gh >/dev/null 2>&1; then
@@ -83,12 +124,14 @@ fi
 if [[ ! -f "${MARVINOS_DESKTOP_DEB}" ]]; then
   echo "error: marvinos-desktop Debian package not found at ${MARVINOS_DESKTOP_DEB}" >&2
   echo "  Options:" >&2
-  echo "    1) Build in AIFS tree: cd ../fitlab-core-main && ./packaging/marvinos-desktop/build-deb.sh" >&2
+  echo "    1) Build in AIFS tree: cd ../MarvinOS-AIFS && ./packaging/marvinos-desktop/build-deb.sh" >&2
   echo "    2) Download a GitHub Release asset into vendor/marvinos-desktop.deb" >&2
   echo "       https://github.com/MarvinOS-online/MarvinOS-AIFS/releases" >&2
-  echo "       (current public installer pin: v2026.12.08.1953)" >&2
+  echo "       Local next ISO: newest ../MarvinOS-AIFS/dist/marvinos-desktop_*_amd64.deb" >&2
+  echo "       (current local file: marvinos-desktop_2026.12.25.0251)" >&2
+  echo "       Published GitHub fallback: v2026.12.19.1420" >&2
   echo "    3) Set MARVINOS_AIFS_DEB_URL=https://.../marvinos-desktop_VERSION_amd64.deb" >&2
-  echo "    4) Or MARVINOS_AIFS_RELEASE_TAG=v2026.12.08.1953 with gh authenticated" >&2
+  echo "    4) Or MARVINOS_AIFS_RELEASE_TAG=v2026.12.19.1420 with gh authenticated" >&2
   exit 1
 fi
 
@@ -98,7 +141,73 @@ if command -v dpkg-deb >/dev/null 2>&1; then
   echo "    package version: $(dpkg-deb -f "${MARVINOS_DESKTOP_DEB}" Version 2>/dev/null || echo unknown)"
 fi
 
+# Stage marvinos-firewall the same way: sibling dist, vendor copy, then Release.
+: "${MARVINOS_FIREWALL_DEB:=vendor/marvinos-firewall.deb}"
+if [[ "${MARVINOS_FIREWALL_DEB}" != /* ]]; then
+  MARVINOS_FIREWALL_DEB="${ROOT}/${MARVINOS_FIREWALL_DEB}"
+fi
+FW_SRC_DIR="${MARVINOS_FIREWALL_SOURCE_DIR:-../MarvinOS-Firewall}"
+if [[ "${FW_SRC_DIR}" != /* ]]; then
+  if [[ -d "${PROJECT_ROOT}/${FW_SRC_DIR}" ]]; then
+    FW_SRC_DIR="${PROJECT_ROOT}/${FW_SRC_DIR}"
+  else
+    FW_SRC_DIR="${ROOT}/${FW_SRC_DIR}"
+  fi
+fi
+FW_SRC_DIR="$(cd "${FW_SRC_DIR}" 2>/dev/null && pwd || echo "${FW_SRC_DIR}")"
+: "${MARVINOS_FIREWALL_DEB_SOURCE:=${FW_SRC_DIR}/dist}"
+echo "    firewall package source dir: ${MARVINOS_FIREWALL_DEB_SOURCE}"
+fw_latest="$(ls -1t "${MARVINOS_FIREWALL_DEB_SOURCE}"/marvinos-firewall_*_amd64.deb 2>/dev/null | head -1 || true)"
+if [[ -n "${fw_latest}" ]]; then
+  if [[ ! -f "${MARVINOS_FIREWALL_DEB}" ]] || [[ "${fw_latest}" -nt "${MARVINOS_FIREWALL_DEB}" ]]; then
+    echo "    updating marvinos-firewall deb from ${fw_latest}"
+    mkdir -p "$(dirname "${MARVINOS_FIREWALL_DEB}")"
+    cp -f "${fw_latest}" "${MARVINOS_FIREWALL_DEB}"
+  fi
+fi
+if [[ ! -f "${MARVINOS_FIREWALL_DEB}" ]]; then
+  : "${MARVINOS_FIREWALL_REPO:=MarvinOS-online/MarvinOS-Firewall}"
+  : "${MARVINOS_FIREWALL_RELEASE_TAG:=latest}"
+  echo "    no local firewall deb; fetching from GitHub ${MARVINOS_FIREWALL_REPO} (${MARVINOS_FIREWALL_RELEASE_TAG})"
+  fw_tmpdir="$(mktemp -d)"
+  if command -v gh >/dev/null 2>&1; then
+    if [[ "${MARVINOS_FIREWALL_RELEASE_TAG}" == "latest" ]]; then
+      gh release download -R "${MARVINOS_FIREWALL_REPO}" -p 'marvinos-firewall_*_amd64.deb' -D "${fw_tmpdir}" || true
+    else
+      gh release download -R "${MARVINOS_FIREWALL_REPO}" "${MARVINOS_FIREWALL_RELEASE_TAG}" \
+        -p 'marvinos-firewall_*_amd64.deb' -D "${fw_tmpdir}" || true
+    fi
+  fi
+  if [[ -z "$(ls -1t "${fw_tmpdir}"/marvinos-firewall*.deb 2>/dev/null | head -1 || true)" ]]; then
+    if [[ -n "${MARVINOS_FIREWALL_DEB_URL:-}" ]]; then
+      curl -fsSL -o "${fw_tmpdir}/marvinos-firewall.deb" "${MARVINOS_FIREWALL_DEB_URL}" || true
+    fi
+  fi
+  fw_fetched="$(ls -1t "${fw_tmpdir}"/marvinos-firewall*.deb 2>/dev/null | head -1 || true)"
+  if [[ -n "${fw_fetched}" ]]; then
+    mkdir -p "$(dirname "${MARVINOS_FIREWALL_DEB}")"
+    cp -f "${fw_fetched}" "${MARVINOS_FIREWALL_DEB}"
+    echo "    fetched $(basename "${fw_fetched}") → ${MARVINOS_FIREWALL_DEB}"
+  fi
+  rm -rf "${fw_tmpdir}"
+fi
+if [[ ! -f "${MARVINOS_FIREWALL_DEB}" ]]; then
+  echo "error: marvinos-firewall Debian package not found at ${MARVINOS_FIREWALL_DEB}" >&2
+  echo "  Options:" >&2
+  echo "    1) Build in firewall tree: cd ../MarvinOS-Firewall && ./build.sh" >&2
+  echo "    2) Copy a package into vendor/marvinos-firewall.deb" >&2
+  echo "    3) Set MARVINOS_FIREWALL_DEB_URL=https://.../marvinos-firewall_VERSION_amd64.deb" >&2
+  exit 1
+fi
+install -m 0644 "${MARVINOS_FIREWALL_DEB}" "${PKGDIR}/marvinos-firewall.deb"
+echo "    staged $(du -h "${PKGDIR}/marvinos-firewall.deb" | awk '{print $1}') marvinos-firewall.deb"
+if command -v dpkg-deb >/dev/null 2>&1; then
+  echo "    firewall package version: $(dpkg-deb -f "${MARVINOS_FIREWALL_DEB}" Version 2>/dev/null || echo unknown)"
+fi
+
 chmod +x "${CHROOT}/usr/bin/calamares-install-marvinos" 2>/dev/null || true
+chmod +x "${CHROOT}/usr/bin/marvinos-rescue" 2>/dev/null || true
+chmod +x "${CHROOT}/usr/sbin/marvinos-live-autostart" 2>/dev/null || true
 chmod +x "${CHROOT}/usr/bin/marvinos-finish-setup" 2>/dev/null || true
 chmod +x "${CHROOT}/usr/sbin/marvinos-luks-prep-wipe" 2>/dev/null || true
 chmod +x "${CHROOT}/usr/sbin/marvinos-disable-showpw" 2>/dev/null || true
@@ -178,6 +287,10 @@ if [ -f /usr/share/applications/calamares-install-marvinos.desktop ]; then
     /etc/skel/Desktop/MarvinOS-Installer.desktop 2>/dev/null || true
   rm -f /etc/skel/Desktop/Install-MarvinOS.desktop
 fi
+if [ -f /usr/share/applications/marvinos-rescue.desktop ]; then
+  install -m 0755 /usr/share/applications/marvinos-rescue.desktop \
+    /etc/skel/Desktop/MarvinOS-Rescue.desktop 2>/dev/null || true
+fi
 if [ -f /usr/share/applications/marvinos-finish-setup.desktop ]; then
   install -m 0755 /usr/share/applications/marvinos-finish-setup.desktop \
     /etc/skel/Desktop/Finish-MarvinOS-Setup.desktop 2>/dev/null || true
@@ -205,6 +318,9 @@ echo "Reminder: post-install auto-setup (first reboot=driver, second=models, thi
 echo "(or use Desktop → Finish MarvinOS Setup; may install/replace the NVIDIA driver)"
 EOF
 chmod +x "${HOOK_DIR}/0930-install-marvinos-desktop.hook.chroot"
+if [[ -f "${HOOK_DIR}/0931-install-marvinos-firewall.hook.chroot" ]]; then
+  chmod +x "${HOOK_DIR}/0931-install-marvinos-firewall.hook.chroot"
+fi
 
 # Slim session hook lives in config/hooks/normal/ (rsync'd into work/ by configure)
 if [[ -f "${HOOK_DIR}/0940-slim-live-session.hook.chroot" ]]; then

@@ -118,6 +118,8 @@ DESKTOP_PKGS=(
   gnome-shell-extensions gnome-shell-extension-manager gnome-shell-extension-prefs
   gnome-shell-extension-dashtodock
   gnome-browser-connector gnome-software gnome-software-plugin-deb
+  gnome-firmware
+  pkexec
   chromium
   network-manager-gnome pipewire-audio wireplumber fonts-cantarell
   desktop-base xwayland at-spi2-core
@@ -139,6 +141,7 @@ HEADLESS_PURGE_PKGS=(
   gnome-shell-extension-manager gnome-shell-extension-prefs
   gnome-shell-extension-dashtodock
   gnome-browser-connector gnome-software gnome-software-plugin-deb
+  gnome-firmware
   chromium
   network-manager-gnome xwayland
 )
@@ -205,7 +208,9 @@ enable_ssh_fail2ban() {
       || log "openssh/fail2ban install had errors (continuing)"
   fi
   in_target systemctl unmask ssh.service 2>/dev/null || true
+  in_target systemctl unmask ssh.socket 2>/dev/null || true
   in_target systemctl unmask fail2ban.service 2>/dev/null || true
+  in_target systemctl enable ssh.socket 2>/dev/null || true
   in_target systemctl enable ssh.service 2>/dev/null \
     || in_target systemctl enable ssh 2>/dev/null \
     || log "ssh enable skipped"
@@ -218,9 +223,11 @@ enable_ssh_fail2ban() {
 disable_ssh_fail2ban() {
   in_target systemctl disable --now ssh.service 2>/dev/null || true
   in_target systemctl disable --now ssh 2>/dev/null || true
+  in_target systemctl disable --now ssh.socket 2>/dev/null || true
   in_target systemctl disable --now fail2ban.service 2>/dev/null || true
   in_target systemctl disable --now fail2ban 2>/dev/null || true
   in_target systemctl mask ssh.service 2>/dev/null || true
+  in_target systemctl mask ssh.socket 2>/dev/null || true
   # Purge fail2ban when SSH not wanted; keep openssh-client. Soft purge server.
   if pkg_installed fail2ban; then
     in_target apt-get purge -y fail2ban 2>/dev/null || true
@@ -364,7 +371,9 @@ else
       im-config.desktop|system-config-printer.desktop|\
       chromium*.desktop|org.chromium.*.desktop|\
       com.marvinos.*.desktop|mpv.desktop|nvidia-settings.desktop|\
-      marvinos-finish-setup.desktop)
+      gnome-firmware.desktop|org.gnome.Firmware.desktop|\
+      marvinos-finish-setup.desktop|marvinos-firmware.desktop|\
+      marvinos-firewall.desktop|marvinos-timed-sudo.desktop)
         sed -i '/^NoDisplay=/d;/^Hidden=/d' "$desk" 2>/dev/null || true
         ;;
     esac
@@ -463,7 +472,7 @@ apps=['org.gnome.DiskUtility.desktop', 'org.gnome.baobab.desktop', 'org.gnome.Lo
 [org/gnome/desktop/app-folders/folders/Settings]
 name='Settings'
 translate=true
-apps=['org.gnome.Settings.desktop', 'org.gnome.tweaks.desktop', 'org.gnome.Extensions.desktop', 'com.mattjakeman.ExtensionManager.desktop', 'org.gnome.Software.desktop', 'org.gnome.Tecla.desktop', 'system-config-printer.desktop', 'im-config.desktop', 'nvidia-settings.desktop', 'marvinos-finish-setup.desktop']
+apps=['org.gnome.Settings.desktop', 'org.gnome.tweaks.desktop', 'org.gnome.Extensions.desktop', 'com.mattjakeman.ExtensionManager.desktop', 'org.gnome.Software.desktop', 'org.gnome.Tecla.desktop', 'system-config-printer.desktop', 'im-config.desktop', 'nvidia-settings.desktop', 'org.gnome.Firmware.desktop', 'marvinos-firmware.desktop', 'marvinos-firewall.desktop', 'marvinos-timed-sudo.desktop', 'marvinos-finish-setup.desktop']
 EOF
   # Drop live-only favorites / empty-folders file so it cannot override.
   rm -f "$ROOT/etc/dconf/db/local.d/00-marvinos-live" 2>/dev/null || true
@@ -480,6 +489,13 @@ if in_target systemctl is-enabled ssh.service >/dev/null 2>&1 \
     log "ssh enabled but fail2ban not — coupling fail2ban"
     enable_ssh_fail2ban
   fi
+fi
+
+# Reload the host firewall after SSH policy is known. Force installed role:
+# Calamares chroot still sees live boot=live on the host cmdline.
+if [[ -x "$ROOT/usr/sbin/marvinos-firewall" ]] || in_target test -x /usr/sbin/marvinos-firewall; then
+  in_target /usr/sbin/marvinos-firewall reload --role installed \
+    || log "marvinos-firewall reload skipped"
 fi
 
 exit 0

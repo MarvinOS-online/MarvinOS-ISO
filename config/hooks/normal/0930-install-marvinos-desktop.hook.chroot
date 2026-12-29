@@ -30,6 +30,10 @@ if [ -f /usr/share/applications/calamares-install-marvinos.desktop ]; then
     /etc/skel/Desktop/MarvinOS-Installer.desktop 2>/dev/null || true
   rm -f /etc/skel/Desktop/Install-MarvinOS.desktop
 fi
+if [ -f /usr/share/applications/marvinos-rescue.desktop ]; then
+  install -m 0755 /usr/share/applications/marvinos-rescue.desktop \
+    /etc/skel/Desktop/MarvinOS-Rescue.desktop 2>/dev/null || true
+fi
 if [ -f /usr/share/applications/marvinos-finish-setup.desktop ]; then
   install -m 0755 /usr/share/applications/marvinos-finish-setup.desktop \
     /etc/skel/Desktop/Finish-MarvinOS-Setup.desktop 2>/dev/null || true

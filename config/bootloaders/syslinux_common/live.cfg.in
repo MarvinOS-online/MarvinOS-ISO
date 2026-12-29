@@ -5,6 +5,12 @@ label live-@FLAVOUR@
 	initrd @INITRD@
 	append @APPEND_LIVE@
 
+label live-@FLAVOUR@-rescue
+	menu label ^MarvinOS Rescue (@FLAVOUR@)
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE@ marvinos.rescue=1
+
 label live-@FLAVOUR@-failsafe
 	menu label MarvinOS Installer (@FLAVOUR@ fail-safe mode)
 	linux @LINUX@

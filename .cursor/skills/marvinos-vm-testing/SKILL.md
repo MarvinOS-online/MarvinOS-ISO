@@ -44,7 +44,7 @@ mpv --no-terminal --force-window=no "/home/john/Music/MP3 - all/Styx - Mr. Robot
    iterating.
 
 If you can still work the problem, **do not** play Roboto. Setup bugs: append
-`../fitlab-core-main/AGENTS.md`; only Roboto if you must stop for the user.## Review vendor docs before Calamares / QMP changes
+`../MarvinOS-AIFS/AGENTS.md`; only Roboto if you must stop for the user.## Review vendor docs before Calamares / QMP changes
 
 **Hard rule:** Before changing Calamares config, shellprocess, initramfs/LUKS
 install paths, or QMP automation, read `docs/README.md` and the relevant files
@@ -109,9 +109,11 @@ That is the supported way to choose installer vs installed system. Do not rewire
 ### Live ISO GRUB (after DVD boots) — ALWAYS press Enter
 
 **Hard rule:** When the MarvinOS live **boot screen / GRUB menu** appears
-(`MarvinOS Installer (amd64)`, fail-safe, Utilities), you **must press Enter**
-to start the installer live session. Highlighting the default entry is not
-enough — the menu will sit there forever until Enter.
+(`MarvinOS Installer (amd64)`, `MarvinOS Rescue (amd64)`, fail-safe, Utilities),
+you **must press Enter** to start the live session. Default is the installer.
+For snapshot restore, move to **MarvinOS Rescue (amd64)** then Enter. Confirm `/proc/cmdline` contains `marvinos.rescue=1`. With `marvinos-desktop` **2026.12.22.0018**, the live rescue password dialog is visible. If GNOME Activities stole focus (`No results` / typed password in the search box): **Escape** once (dialog stayed up on 2026-12-22), then **one click in the Password field**, type the passphrase, Enter. Snapshot list: click the target radio (keyboard Down/Space is unreliable until the list has focus). Then **Tab Tab** to OK → screenshot OK focused → **Space**. Confirm restore: **Tab** focuses No, **Tab** focuses Yes → screenshot Yes focused → **Space**. Do not restore the default first/safety row. After a previous restore of the same snapshot id, restore can fail with `Parked subvolume already exists: @.marvinos-prerestore-<id>`; delete those leftover `@`/`@home` prerestore subvolumes from a live terminal before retrying.
+Highlighting the default entry is not enough — the menu will sit there forever
+until Enter.
 
 8. Screenshot and confirm the desired entry is highlighted (default is usually correct)
 9. Press **Enter** again to actually boot that entry (mandatory)
@@ -266,6 +268,7 @@ OCR frequently truncates or rewrites the title:
 | Summary | Body must say `this is an overview` / `ready to install`. Title-bar → **Alt+I**. Confirm “Install Now”: **Space**. Never match bare sidebar `summary`/`install`. |
 | Users stuck | If Alt+N types into Full name (`marvinnn`): passwords/validate failed or focus still in a field. Re-fill passwords (Confirm→Shift+Tab), uncheck Validate once, click Full name, then Alt+N. |
 | Live GRUB | Enter (mandatory) |
+| Live phase-one checks | Do **not** type into Calamares Welcome — the language combo eats keys (2026-12-23: Ctrl+Alt+T never opened a terminal; typing flipped Welcome to Esperanto). Cancel Calamares (logo focus → Alt+C → confirm), then Alt+F2 → `gnome-terminal`. Live SSH stays closed, so probe 22/8443/8444 from the LAN and read nft/fwupd from the terminal OCR. |
 | OVMF DVD | Esc → Down×2 → Enter |
 | Post-reboot frozen fb | After first→second or second→third reboot, OCR can stick forever on early dmesg (`usb 1-1: qemu usb tablet` at ~5.38s) while the guest is actually at LUKS/login. Kill any QMP watcher, `system_reset`, wait for real GRUB/LUKS OCR (ignore USB-tablet-only frames), unlock, continue. Do not wait hours on identical USB-tablet frames. |
 | Finished → Restart | After `installation complete` / `marvinos is installed`, title-bar → **Alt+R**. Norwegian UI (`Omstart`) may ignore Alt+R — Tab to Restart → Space, or `system_reset` if still on Finished. **Keep the ISO on ide2** through first/second reboot (product also tells the user not to remove media yet); detach only after `setup-completed` / login. `marvinos-reboot-after-install` must **not** eject the medium. |
@@ -276,7 +279,7 @@ OCR frequently truncates or rewrites the title:
 | GDM login OCR | English `not listed?` or Norwegian `ikke pa listen?` / `ikke på listen?` both mean login is ready. |
 | First-reboot hang after driver | Detail log ends with `Or: sudo marvinos-setup -y -r` / `MARVINOS_REBOOT_REQUIRED=1` and auto-setup.log has `received TERM` with **no** `marvinos-setup exit=` → `on_signal` used to require `!nvidia_ok` and skipped `second-reboot` while `nvidia-smi` already looked OK. Wait-for-setup then held forever on stale `first-reboot` phase. Fixed in `marvinos-auto-setup` / `marvinos-wait-for-setup` (ISO 20261212-023116+). |
 | Secure Boot MOK password | After NVIDIA DKMS on Secure Boot, first boot **does not reboot** until Enter is pressed. Auto-setup stops GDM and the tty1 log tail, clears the screen, and shows an 80-column text page: `MokManager password: MarvinOS`, the Enroll MOK steps, and `Press Enter to reboot`. Keyboard: **Enter**. Do **not** treat this page as MokManager (`enroll mok` also appears in the password steps). If Secure Boot is off, or no MOK enrollment is required, the guest reboots with no prompt. Thin/headless VMs with no NVIDIA GPU never show this password. |
-| Secure Boot MokManager | After that confirmed reboot, shim shows a **solid blue** splash (`Shim UEFI key management`, ~10s). Poll QMP PPM blue-ratio only — OCR/convert is too slow and misses the window. Send **one** `spc` (or `ret`) with QMP `hold-time` ~350–400ms. Do **not** spam extra Enter: the menu default is **Continue boot**. Proven keys: Down → **Enroll MOK** → Enter; Down → **Continue** → Enter; Down → **Yes** (default is **No**) → Enter; type `MarvinOS` → Enter; **Reboot** is already highlighted → Enter. Missed timeout discards the pending MOK (`mokutil --list-new` empty). Start the watcher **before** reboot. |
+| Secure Boot MokManager | After that confirmed reboot, shim shows a **solid blue** splash (`Shim UEFI key management`, ~10s). Poll QMP PPM blue-ratio only — OCR/convert is too slow and misses the window. Send **one** `spc` (or `ret`) with QMP `hold-time` ~350–400ms. Do **not** spam extra Enter: the menu default is **Continue boot**. Proven keys: Down → **Enroll MOK** → Enter; Down → **Continue** → Enter; Down → **Yes** (default is **No**) → Enter; type `MarvinOS` → Enter; **Reboot** is already highlighted → Enter. Tesseract often misses the low-contrast **Password:** box and only reads `Enroll the key(s)?` — still type `MarvinOS` once Yes was confirmed. After a good password the next menu is **Reboot** (already highlighted); Enter. Missed timeout discards the pending MOK (`mokutil --list-new` empty). Start the watcher **before** reboot. |
 
 ### Verified click coordinates (1280×800 framebuffer)
 
