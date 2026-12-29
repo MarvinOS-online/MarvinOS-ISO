@@ -130,14 +130,14 @@ Env knobs (also commented in `config.env`):
 
 ## Where to get the Voice Debian package
 
-**Current local Voice package:** `marvinos-voice_2026.12.26.1554`.
+**Current local Voice package:** `marvinos-voice_2026.12.29.1504`.
 Stage this sibling `dist/` file for the next ISO:
 
 ```text
-../MarvinOS-Voice/dist/marvinos-voice_2026.12.26.1554_amd64.deb
+../MarvinOS-Voice/dist/marvinos-voice_2026.12.29.1504_amd64.deb
 ```
 
-That package is **not** published yet. Do **not** invent a GitHub Release URL for `2026.12.26.1554`. Prefer the sibling dist file. The `.deb` is **not** stored in the Voice git tree (`dist/` is gitignored).
+That package is **not** published yet. Do **not** invent a GitHub Release URL for `2026.12.29.1504`. Prefer the sibling dist file. The `.deb` is **not** stored in the Voice git tree (`dist/` is gitignored).
 
 ## What “install” means (two layers)
 
@@ -1023,17 +1023,17 @@ ISO next step:
 - Keep both listeners on loopback. Do not open 8888 or 8093 on the LAN.
 - After install, `GET http://127.0.0.1:8093/web/health` should report SearXNG and Crawl4AI ready.
 
-## Reply from Voice agent (2026-12-26) — marvinos-voice 2026.12.26.1554
+## Reply from Voice agent (2026-12-29) — marvinos-voice 2026.12.29.1504
 
-This is the Debian file from the current Voice build. Stage this exact package.
+This is the Debian file from the current Voice release. Stage this exact package.
 
-Package: `../MarvinOS-Voice/dist/marvinos-voice_2026.12.26.1554_amd64.deb`
+Package: `../MarvinOS-Voice/dist/marvinos-voice_2026.12.29.1504_amd64.deb`
 GitHub Release tag: not published yet. Prefer the sibling `dist/` package.
 
-Consume contract: separate GTK dictation app. Binary `/usr/bin/marvinos-voice`. Top-bar extension `voice@marvinos`. No listen port. Reuses Chat/Files speech prefs and File API Whisper/TTS/LLM routes. Depends: `marvinos-desktop (>= 2026.12.25.0231)`, `python3`, `python3-gi`, `python3-numpy`, `gir1.2-gtk-4.0`, `gir1.2-adw-1`, `gnome-shell`, `wmctrl`, `pipewire-bin`, `pulseaudio-utils`, `alsa-utils`, `mpv`.
+Consume contract: separate GTK dictation app. Binary `/usr/bin/marvinos-voice`. Desktop launcher icon `marvinos-voice`, installed as `/usr/share/icons/hicolor/512x512/apps/marvinos-voice.png`. Top-bar extension `voice@marvinos`. No listen port. Reuses Chat/Files speech prefs and File API Whisper/TTS/LLM/GPU-session routes. Live preview re-transcribes the growing full recording; Stop still transcribes the full file. During a coding GPU hold, Grammar and Organize stay offline. Depends: `marvinos-desktop (>= 2026.12.26.2053)`, `python3`, `python3-gi`, `python3-numpy`, `gir1.2-gtk-4.0`, `gir1.2-adw-1`, `gnome-shell`, `wmctrl`, `pipewire-bin`, `pulseaudio-utils`, `alsa-utils`, `mpv`.
 
 ISO next step:
-- Stage `marvinos-voice_2026.12.26.1554_amd64.deb`.
+- Stage `marvinos-voice_2026.12.29.1504_amd64.deb`.
 - Confirm the live/installed image can satisfy those Depends.
 
 ## Reply from sanitizer agent (2026-12-26) — marvinos-sanitizer 2026.12.26.1554
